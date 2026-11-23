@@ -21,7 +21,7 @@ const HOOK_NAMES = ["applyResult", "lapseStep", "relapse", "addDays", "dayDiff",
   "verbDetailHTML", "mainHTML", "newItem", "schedSections", "sectionVerbs", "familyText",
   "allClipLines", "loadManifest", "aiClip", "pickVoice", "voicesFor", "flagClip", "regenOpen", "regenFile", "speakText", "playLine",
   "cardStatus", "verbStatus", "progressMetrics", "progressHTML", "libVerbHTML", "libList", "loadLog", "paceText", "undo",
-  "unitSpec", "unitValid", "unitKey", "PATTERNS", "migrateCards", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "reviewGroupsHTML", "ringFill", "secondIds", "owedDays", "markTaskDone", "enterPart", "saveSettings"];
+  "unitSpec", "unitValid", "unitKey", "PATTERNS", "migrateCards", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "reviewGroupsHTML", "ringFill", "secondIds", "owedDays", "markTaskDone", "enterPart", "saveSettings", "hintLevel"];
 const HOOK = "\nwindow.__verbesTest = { setSetting(k, v) { settings[k] = v; } };\n" +
   JSON.stringify(HOOK_NAMES) + ".forEach(n => { try { window.__verbesTest[n] = eval(n); } catch (e) {} });\n";
 

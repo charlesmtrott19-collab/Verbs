@@ -286,10 +286,21 @@ function subsHTML(it, r, noEn) {
   return '<div class="subs">' + r.subs.map(x => `<div class="sub"><div class="sline"><span class="sfr" lang="fr">${esc(x.fr)}</span>${playBtn(x.speak, "", x.fr)}</div>` +
     (cardPhonOn(it) ? `<div class="cphon">${esc(x.phon)}</div>` : "") + (x.en && !noEn ? `<div class="cen">${escL(x.en)}</div>` : "") + "</div>").join("") + pb + "</div>";
 }
+// v6.13: hints on the front fade as a card climbs, so recall stands on its own. 2 = infinitive and tense (new card
+// and its 1-day review), 1 = tense only (the next two reviews), 0 = none (14 days on). A miss drops a card down the
+// ladder, so its hints come back. Library practice always shows them. The answer side always shows everything.
+function hintLevel(it) {
+  if (!session || session.mode !== "sched") return 2;
+  const e = entryOfU(curState(), unitKey(it)), s = e ? e.step : 0;
+  return s <= 1 ? 2 : s <= 3 ? 1 : 0;
+}
 function formHTML(it, v) {
   const r = formRow(it), T = TENSES[it.tense];
   const listenMode = it.mode === "listen";
-  let h = `<div class="ctop"><span>${esc(T.name)}${GLOSS_S[it.tense] ? ` <small class="gloss">· ${esc(GLOSS_S[it.tense])}</small>` : ""}${listenMode ? ", listening" : ""}</span>${it.pat ? `<span class="tag">-${esc(BY_ID[it.pat].group)} pattern</span>` : ""}${it.retry ? '<span class="tag retry">retry</span>' : ""}</div>`;
+  // Before the reveal a listening card never names the tense (working it out by ear is the skill being tested).
+  const lvl = hintLevel(it), showTense = it.revealed || (!listenMode && lvl >= 1);
+  const label = showTense ? `${esc(T.name)}${GLOSS_S[it.tense] ? ` <small class="gloss">· ${esc(GLOSS_S[it.tense])}</small>` : ""}${listenMode ? ", listening" : ""}` : listenMode ? "Listening" : "Speaking";
+  let h = `<div class="ctop"><span>${label}</span>${it.pat ? `<span class="tag">-${esc(BY_ID[it.pat].group)} pattern</span>` : ""}${it.retry ? '<span class="tag retry">retry</span>' : ""}</div>`;
   if (!it.revealed) {
     if (listenMode) {
       h += listenFront(it, { speak: r.speak, fr: r.fr, phon: r.phon, en: r.en || v.english });
@@ -297,7 +308,8 @@ function formHTML(it, v) {
     } else if (it.dir === "fr-en") {
       h += r.subs ? subsHTML(it, r, true) + '<p class="cask">What does it mean? Then flip.</p>' : `<div class="cbig fr" lang="fr">${esc(r.fr)}</div>${phonBlock(r.phon, it)}<div class="cplay">${playBtn(r.speak, "Play")}</div><p class="cask">What does it mean? Then flip.</p>`;
     } else if (r.en) {
-      h += `<div class="cbig en">${escL(r.en)}</div><p class="cue"><span lang="fr">${esc(v.french)}</span> · ${esc(T.name)}</p><p class="cask">Say just this one form in French, then flip.</p>`;
+      const cue = lvl >= 2 ? `<span lang="fr">${esc(v.french)}</span> · ${esc(T.name)}` : lvl === 1 ? esc(T.name) : "";
+      h += `<div class="cbig en">${escL(r.en)}</div>${cue ? `<p class="cue">${cue}</p>` : ""}<p class="cask">Say just this one form in French, then flip.</p>`;
     } else {
       const P = PRONOUNS[it.person];
       h += `<div class="cbig fr" lang="fr">${r.subs ? r.subs.map(x => esc(x.label + " + " + v.french)).join("<br>") : esc(P.label || P.fr) + " + " + esc(v.french)}</div><p class="cue">${esc(T.name)}</p><p class="cask">Say just this one form in French, then flip.</p>`;
