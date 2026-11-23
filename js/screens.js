@@ -322,7 +322,7 @@ async function exportData(auto) {
   let sess = null;
   try { sess = JSON.parse(lsGet(KEYS.session) || "null"); } catch (e) {}
   const log = await logDB.all();
-  const data = { app: "french-verbs", schema: EXPORT_SCHEMA, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), settings: Object.assign({}, settings), progress, schedule, formsched: fsched, review, history: hist, timing, session: sess, log };
+  const data = { app: "french-verbs", schema: EXPORT_SCHEMA, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), settings: Object.assign({}, settings), progress, schedule, formsched: fsched, review, history: hist, days, timing, session: sess, log };
   try {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -387,6 +387,7 @@ async function importData(file) {
   timing = freshTiming();
   if (isObj(d.timing)) CARD_TYPES.forEach(k => { if (Array.isArray(d.timing[k])) timing[k] = d.timing[k].filter(x => typeof x === "number" && x > 0); });
   hist = cleanHist(d.history); saveHist();
+  if (isObj(d.days)) { days = mergeDays(days, d.days); saveDays(); }
   if (Array.isArray(d.log)) await logDB.merge(d.log.filter(okLogRec));
   saveSettings(); saveProgress(); saveSchedule(); saveForms(); saveReview(); saveTiming();
   if (!fsched.migrated) migrateForms();

@@ -21,7 +21,7 @@ const HOOK_NAMES = ["applyResult", "lapseStep", "relapse", "addDays", "dayDiff",
   "verbDetailHTML", "mainHTML", "newItem", "schedSections", "sectionVerbs", "familyText",
   "allClipLines", "loadManifest", "aiClip", "pickVoice", "voicesFor", "flagClip", "regenOpen", "regenFile", "speakText", "playLine",
   "cardStatus", "verbStatus", "progressMetrics", "progressHTML", "libVerbHTML", "libList", "loadLog", "paceText", "undo",
-  "unitSpec", "unitValid", "unitKey", "PATTERNS", "migrateCards", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "reviewGroupsHTML", "ringFill", "secondIds"];
+  "unitSpec", "unitValid", "unitKey", "PATTERNS", "migrateCards", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "reviewGroupsHTML", "ringFill", "secondIds", "owedDays", "markTaskDone", "enterPart", "saveSettings"];
 const HOOK = "\nwindow.__verbesTest = { setSetting(k, v) { settings[k] = v; } };\n" +
   JSON.stringify(HOOK_NAMES) + ".forEach(n => { try { window.__verbesTest[n] = eval(n); } catch (e) {} });\n";
 
@@ -64,6 +64,7 @@ function loadApp(opts = {}) {
       }
       // jsdom has no IndexedDB; each page gets its own in-memory one (or the one passed in, to survive a "reload").
       w.indexedDB = opts.indexedDB || new IDBFactory(); w.IDBKeyRange = IDBKeyRange;
+      if (!w.TextEncoder) { w.TextEncoder = require("util").TextEncoder; w.TextDecoder = require("util").TextDecoder; } // as in every browser (sync)
       if (opts.fetch) w.fetch = opts.fetch; // jsdom has no fetch; tests pass a fake one to serve audio/ and record requests
       if (opts.localStorage) Object.entries(opts.localStorage).forEach(([k, v]) => w.localStorage.setItem(k, v));
     }

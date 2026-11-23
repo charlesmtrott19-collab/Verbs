@@ -4,10 +4,10 @@
 /* =========================================================================
    CONSTANTS AND SMALL HELPERS
    ========================================================================= */
-const APP_VERSION = "6.11";
+const APP_VERSION = "6.12";
 const SCHEMA = 1;
 // Storage keys. NEVER rename these: saved progress lives under them.
-const KEYS = { settings: "frverbs.settings", progress: "frverbs.progress", schedule: "frverbs.schedule", timing: "frverbs.timing", session: "frverbs.session", formsched: "frverbs.formsched", history: "frverbs.history", lastbackup: "frverbs.lastbackup", sync: "frverbs.sync", syncat: "frverbs.syncat", review: "frverbs.review", aikey: "frverbs.aikey", aibad: "frverbs.aibad", aistats: "frverbs.aistats", clipcache: "frverbs.clipcache", backup: "frverbs.backup." };
+const KEYS = { settings: "frverbs.settings", progress: "frverbs.progress", schedule: "frverbs.schedule", timing: "frverbs.timing", session: "frverbs.session", formsched: "frverbs.formsched", history: "frverbs.history", lastbackup: "frverbs.lastbackup", sync: "frverbs.sync", syncat: "frverbs.syncat", review: "frverbs.review", aikey: "frverbs.aikey", aibad: "frverbs.aibad", aistats: "frverbs.aistats", clipcache: "frverbs.clipcache", backup: "frverbs.backup.", days: "frverbs.days", studyat: "frverbs.studyat", studysnap: "frverbs.studysnap", logsync: "frverbs.logsync" };
 const EXPORT_SCHEMA = 4;
 const TYPE_ORDER = ["irregular", "regular"];
 const GLOSS = { present: "now, or what usually happens", passe_compose: "finished past: I did, I have done", imparfait: "ongoing past: I was doing, I used to do", futur: "future: I will do", conditionnel: "would: I would do, polite requests" };
@@ -81,7 +81,7 @@ function makeBackup(label, raw) {
 // Before an import, reset or restore, every store is copied into one bundle, so the whole state can be put back
 // together. The newest 3 bundles are kept, and separately the newest 3 single-store copies.
 const BUNDLE_STORES = [["settings", KEYS.settings], ["progress", KEYS.progress], ["schedule", KEYS.schedule], ["formsched", KEYS.formsched],
-  ["review", KEYS.review], ["timing", KEYS.timing], ["session", KEYS.session], ["history", KEYS.history]];
+  ["review", KEYS.review], ["timing", KEYS.timing], ["session", KEYS.session], ["history", KEYS.history], ["days", KEYS.days]];
 const BUNDLE_PREFIX = KEYS.backup + "bundle.";
 function makeBundle(label) {
   const stores = {};
@@ -174,7 +174,15 @@ function loadSettings() {
     return freshDefaults();
   }
 }
-function saveSettings() { lsSet(KEYS.settings, JSON.stringify(Object.assign({ schema: SCHEMA }, settings))); }
+// v6.12: the study settings (they decide what a session asks) are synced between devices; the newest change wins.
+// Display and voice settings stay on each device.
+const STUDY_KEYS = ["budget", "maxNew", "maxNewForms", "secondPass", "lapse", "reviewTarget", "sectionOrder"];
+const studyOf = s => STUDY_KEYS.reduce((o, k) => (o[k] = s[k], o), {});
+function saveSettings(fromSync) {
+  lsSet(KEYS.settings, JSON.stringify(Object.assign({ schema: SCHEMA }, settings)));
+  const snap = JSON.stringify(studyOf(settings)), was = lsGet(KEYS.studysnap);
+  if (snap !== was) { lsSet(KEYS.studysnap, snap); if (was !== null && !fromSync) lsSet(KEYS.studyat, new Date().toISOString()); }
+}
 
 /* ---------- progress: { schema, verbs: { verbId: { cardKey: record } } } ---------- */
 let progress = { schema: SCHEMA, verbs: {} };

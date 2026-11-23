@@ -1,6 +1,46 @@
 // Verbes: Today, simulation, Progress, GitHub sync, schedule settings, navigation and start-up.
 // Plain script, no build step. Loaded by index.html in this order: core.js, conjugate.js, audio.js, study.js, screens.js, scheduler.js, app.js.
 "use strict";
+/* ---------- daily tasks (v6.12) ----------
+   Every day from the first day on v6.12 owes one task: one full session. A missed day stays owed and tasks are done
+   oldest first; a catch-up task brings that day's new cards as well. Reviews always use the real date, so the spacing
+   stays right. Key: frverbs.days { start, done: { taskDate: dateDone } }, synced and backed up. */
+let days = { start: "", done: {} };
+function cleanDays(o) {
+  const d = { start: isObj(o) && isDate(o.start) ? o.start : "", done: {} };
+  if (isObj(o) && isObj(o.done)) Object.keys(o.done).forEach(k => { if (isDate(k) && isDate(o.done[k])) d.done[k] = o.done[k]; });
+  return d;
+}
+const saveDays = () => lsSet(KEYS.days, JSON.stringify(days));
+function loadDays() {
+  try { days = cleanDays(JSON.parse(lsGet(KEYS.days) || "null")); } catch (e) { days = cleanDays(null); }
+  if (!days.start) { days.start = todayStr(); saveDays(); }
+}
+function mergeDays(L, R) {
+  const a = cleanDays(L), b = cleanDays(R), out = { start: [a.start, b.start].filter(isDate).sort()[0] || "", done: Object.assign({}, b.done, a.done) };
+  Object.keys(b.done).forEach(k => { if (a.done[k] && b.done[k] < a.done[k]) out.done[k] = b.done[k]; });
+  return out;
+}
+// Tasks still owed, oldest first; today's is owed until it is done.
+function owedDays(t) {
+  t = t || todayStr(); const out = [];
+  if (isDate(days.start)) for (let d = days.start; d <= t; d = addDays(d, 1)) if (!days.done[d]) out.push(d);
+  return out;
+}
+function markTaskDone(d, on) { if (!isDate(d) || days.done[d]) return; days.done[d] = on; saveDays(); }
+const dayName = d => parseD(d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+function tasksHTML(t, owed) {
+  const strip = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(t, -i), st = d < days.start ? "pre" : days.done[d] ? "done" : d === t ? "today" : "missed";
+    strip.push(`<div class="dday d-${st}"><span>${esc(parseD(d).toLocaleDateString(undefined, { weekday: "short" }))}</span><b aria-hidden="true">${{ pre: "", done: "✓", today: "•", missed: "✕" }[st]}</b><small>${parseD(d).getDate()}</small><span class="sr">${esc(fmtDate(d))}: ${{ pre: "before daily tasks", done: "done", today: "today", missed: "missed" }[st]}</span></div>`);
+  }
+  const late = owed.filter(d => d < t);
+  const line = !owed.length ? "All tasks done. Next task tomorrow."
+    : late.length ? `${plural(owed.length, "task")} to do, oldest first: ${owed.map(d => (d === t ? "today" : dayName(d))).join(", ")}.`
+    : "Today’s task: one session.";
+  return `<section class="tasks"><div class="dstrip" aria-label="The last 7 days">${strip.join("")}</div><p class="tasksline${late.length ? " owed" : ""}">${esc(line)}</p></section>`;
+}
 /* ---------- Today screen ---------- */
 function learnStepHTML(s) {
   const ids = liveIds(blk(s).learnIds), groups = {};
@@ -105,14 +145,20 @@ function renderToday() {
     return secRow(bi, { list, n: nn, reviews: x.reviews.length, min: has ? Math.max(1, Math.round(x.sec / 60)) : 0, state: "" });
   });
   const todo = [0, 1].filter(bi => !doneB[bi] && (p.blocks[bi].reviews.length + p.blocks[bi].newIds.filter(unitValid).length > 0));
+  // Daily tasks: the button always starts the oldest task still owed. Once today's session has run, a further task
+  // is a catch-up session with its own new cards.
+  const owed = owedDays(t), first = owed[0], forDay = first && first < t ? ` ${dayName(first)}` : "";
+  h = tasksHTML(t, owed) + h;
   const go = prog ? '<button class="primary sm" data-today="continue">Continue</button>'
-    : todo.length ? `<button class="primary sm" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">Start</button>`
+    : todo.length ? `<button class="primary sm" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">Start${esc(forDay)}</button>`
+    : owed.length && (doneB[0] || doneB[1]) ? `<button class="primary sm" data-task>Start${esc(forDay || " today’s task")}</button>`
+    : owed.length ? `<button class="primary sm" data-task>Start${esc(forDay)}</button>`
     : doneB[0] || doneB[1] ? '<span class="tick">✓ Done</span>' : "";
   const totalMin = prog ? plannedMin(s) : Math.round(todo.reduce((a, bi) => a + p.blocks[bi].sec, 0) / 60);
   h += `<section class="day"><h2 class="dayh">${esc(fmtDate(t))} <small>Today</small></h2>` +
     `<div class="sec todaygo"><div class="sechead"><b>${prog ? "Session in progress" : "Today’s session"}${totalMin ? ` <small>about ${totalMin} min</small>` : ""}</b>${go}</div>` +
     // 4E empty state: nothing left today.
-    (!prog && !todo.length ? `<div class="alldone"><p class="todayline">All done for today. Next reviews: ${sim[1] ? sim[1].reviews : 0} tomorrow.</p><button class="linkbtn" data-tab="library">Practise a verb</button></div>` : "") +
+    (!prog && !todo.length && !owed.length ? `<div class="alldone"><p class="todayline">All done for today. Next reviews: ${sim[1] ? sim[1].reviews : 0} tomorrow.</p><button class="linkbtn" data-tab="library">Practise a verb</button></div>` : "") +
     `</div>${rows.join("")}</section>`;
   const extraOK = [0, 1].map(bi => !prog && hist[t] && hist[t][SECK[bi]] && selectNew(bi, t, curState(), C, 0).ids.length > 0);
   sim.slice(1).forEach((r, i) => {
@@ -141,7 +187,22 @@ $("#scr-today").addEventListener("click", e => {
     (async () => {
       if (syncCfg()) { toast("Syncing…"); await Promise.race([syncNow("start"), new Promise(r => setTimeout(r, 8000))]); }
       const again = schedSession(); if (again && !again.done) { resumeSched(); return; }
-      session = buildSession(a[1] === "all" ? undefined : Number(a[1]), a[0] === "extra"); nextPart();
+      session = buildSession(a[1] === "all" ? undefined : Number(a[1]), a[0] === "extra");
+      if (a[0] !== "extra") { session.task = owedDays()[0] || null; saveSession(); }
+      nextPart();
+    })();
+    return;
+  }
+  // A further task today (catch-up, or today's after a catch-up): a whole session with its own new cards.
+  if (t.closest("[data-task]")) {
+    closeStaleSession();
+    const cur = schedSession(); if (cur && !cur.done) { resumeSched(); return; }
+    (async () => {
+      if (syncCfg()) { toast("Syncing…"); await Promise.race([syncNow("start"), new Promise(r => setTimeout(r, 8000))]); }
+      const again = schedSession(); if (again && !again.done) { resumeSched(); return; }
+      const today = todayStr(), extra = Array.isArray(fsched.newLog[today]) || Array.isArray(schedule.newLog[today]);
+      session = buildSession(undefined, extra); session.task = owedDays()[0] || null; saveSession();
+      nextPart();
     })();
     return;
   }
@@ -330,15 +391,29 @@ function mergeHist(L, R) {
   });
   return out;
 }
-const syncCore = o => [o.forms, o.verbs, o.fNewLog, o.newLog, o.hist, o.review && o.review.items];
+const syncCore = o => [o.forms, o.verbs, o.fNewLog, o.newLog, o.hist, o.review && o.review.items, o.days, o.session, o.study];
 const stable = o => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v).sort().reduce((a, x) => (a[x] = v[x], a), {}) : v));
-function syncPayload() { return { app: "french-verbs-sync", v: 1, savedAt: new Date().toISOString(), forms: fsched.forms, verbs: schedule.verbs, fNewLog: fsched.newLog, newLog: schedule.newLog, hist, review: { items: review.items, seeded: review.seeded } }; }
+function syncPayload() { return { app: "french-verbs-sync", v: 1, savedAt: new Date().toISOString(), forms: fsched.forms, verbs: schedule.verbs, fNewLog: fsched.newLog, newLog: schedule.newLog, hist, review: { items: review.items, seeded: review.seeded },
+  days, session: sessRaw(), study: { at: lsGet(KEYS.studyat) || "", s: studyOf(settings) } }; }
+function sessRaw() { try { const o = JSON.parse(lsGet(KEYS.session) || "null"); return isObj(o) ? o : null; } catch (e) { return null; } }
 function applyRemote(R) {
   fsched.forms = mergeUnits(fsched.forms, R.forms); schedule.verbs = mergeUnits(schedule.verbs, R.verbs);
   fsched.newLog = mergeLogs(fsched.newLog, R.fNewLog); schedule.newLog = mergeLogs(schedule.newLog, R.newLog);
   hist = mergeHist(hist, R.hist);
   if (isObj(R.review)) { const rr = cleanReview(R.review); review.items = mergeReview(review.items, rr.items); review.seeded = review.seeded || rr.seeded; reviewPrune(); saveReview(); }
   saveForms(); saveSchedule(); saveHist();
+  // v6.12: daily tasks, study settings (newest change wins) and the session in progress (newest wins), so the other
+  // device opens exactly where this one stopped.
+  if (isObj(R.days)) { days = mergeDays(days, R.days); saveDays(); }
+  if (isObj(R.study) && isObj(R.study.s) && R.study.at && R.study.at > (lsGet(KEYS.studyat) || "")) {
+    const c = cleanSettings(Object.assign({}, settings, R.study.s)); STUDY_KEYS.forEach(k => { settings[k] = c[k]; });
+    lsSet(KEYS.studyat, R.study.at); saveSettings(true);
+  }
+  const L = sessRaw();
+  if (isObj(R.session) && (R.session.u || 0) > ((L && L.u) || 0)) {
+    lsSet(KEYS.session, JSON.stringify(R.session));
+    if (!session || session.mode === "sched") { session = restoreSession(R.session); if (currentScreen === "study") resumeSched(); }
+  }
 }
 function setSyncStatus(m) { const el = $("#syncStatus"); if (el) el.textContent = m; }
 function syncIdleText() {
@@ -369,6 +444,7 @@ async function syncNow(why) {
         if (p.status === 409 || p.status === 422) continue;
         if (!p.ok) throw new Error(p.status === 404 ? "Repository not found, or the token can’t write to it." : p.status === 401 || p.status === 403 ? "GitHub refused the token. Check it has Contents: Read and write." : "GitHub error " + p.status);
       }
+      if (why !== "auto") await syncLog(c).catch(() => {});   // the review log goes on open, switch, close and finish
       lsSet(KEYS.syncat, new Date().toISOString()); syncErr = ""; syncNotified = false;
       setSyncStatus(syncIdleText());
       return true;
@@ -381,7 +457,42 @@ async function syncNow(why) {
     return false;
   } finally { syncing = false; }
 }
-function syncSoon() { if (!syncCfg()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow("auto"), 20000); }
+// The review log, one file per month (frverbs-log-2026-11.json) so each stays small. A month is fetched only when its
+// file changed since this device last saw it, and written only when this device has records the file lacks.
+async function syncLog(c) {
+  const base = `https://api.github.com/repos/${encodeURIComponent(c.user)}/${encodeURIComponent(c.repo)}/contents/`;
+  const r = await ghFetch(c, base); if (!r.ok) return;
+  const list = await r.json(), remote = {};
+  (Array.isArray(list) ? list : []).forEach(f => { const m = /^frverbs-log-(\d{4}-\d\d)\.json$/.exec((f && f.name) || ""); if (m) remote[m[1]] = f.sha; });
+  let seen = {}; try { seen = JSON.parse(lsGet(KEYS.logsync) || "{}") || {}; } catch (e) {}
+  await loadLog();
+  const byM = () => { const o = {}; LOG.forEach(x => { if (x && isDate(x.d)) (o[x.d.slice(0, 7)] = o[x.d.slice(0, 7)] || []).push(x); }); return o; };
+  let local = byM();
+  for (const m of Array.from(new Set(Object.keys(local).concat(Object.keys(remote)))).sort()) {
+    const s = seen[m] || {}, sha = remote[m] || null, url = base + `frverbs-log-${m}.json`;
+    let n = s.n || 0, now = sha;
+    if (sha && sha !== s.sha) {
+      const g = await ghFetch(c, url, { headers: { Accept: "application/vnd.github.raw+json" } });
+      if (!g.ok) continue;
+      let recs; try { const j = JSON.parse(await g.text()); recs = Array.isArray(j.recs) ? j.recs.filter(okLogRec) : []; } catch (e) { continue; }
+      if (recs.length) await logDB.merge(recs);
+      n = recs.length; local = byM();
+    }
+    const mine = local[m] || [];
+    if (mine.length > n) {
+      const body = { message: "Verbes log " + m, content: b64(JSON.stringify({ app: "french-verbs-log", month: m, recs: mine })) };
+      if (sha) body.sha = sha;
+      const p = await ghFetch(c, url, { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+      if (!p.ok) continue;   // tried again at the next sync
+      try { now = (await p.json()).content.sha; } catch (e) { now = null; }
+      n = mine.length;
+    }
+    seen[m] = { sha: now, n };
+  }
+  lsSet(KEYS.logsync, JSON.stringify(seen));
+}
+// After each card: a few seconds later, so the other device is up to date within moments (v6.12; was 20 s).
+function syncSoon() { if (!syncCfg()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow("auto"), 3000); }
 function syncHTML() {
   const f = (id, label, type) => `<div class="srow col"><label class="slabel" for="${id}">${label}</label><input id="${id}" type="${type || "text"}" autocomplete="off" autocapitalize="off" spellcheck="false" style="min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--paper)"></div>`;
   return `<section class="sgroup"><h2>Sync between devices (GitHub)</h2><p class="shelp">Keeps your progress the same on your laptop and phone, using a private GitHub repository you own. Voice and display settings stay separate on each device. Use one device at a time.</p>` +
@@ -555,6 +666,7 @@ function showFatal(msg) {
 }
 function init() {
   settings = loadSettings();
+  if (lsGet(KEYS.studysnap) === null) lsSet(KEYS.studysnap, JSON.stringify(studyOf(settings)));   // so the first change syncs (v6.12)
   progress = loadProgress();
   schedule = loadSchedule();
   fsched = loadForms();
@@ -567,7 +679,7 @@ function init() {
   migrateForms();
   migrateSched();
   migrateCards();
-  reviewSeed(); reviewPrune();
+  reviewSeed(); reviewPrune(); loadDays();
   SECTIONS = buildSections();
   buildSettings();
   wireSettings();

@@ -551,7 +551,7 @@ function plan(date, S, C, extraBi) {
     const carryLearn = bi === 0 ? Array.from(new Set(carry.map(unitVerb))).filter(id => !seen.has(id)) : carry.filter(id => !BY_ID[id].pattern);
     const raw = rev.reduce((s, k) => s + unitCost(k, C, entryOfU(S, k).dir || "en-fr"), 0) + carry.reduce((s, k) => s + unitCost(k, C, "en-fr") + (sp > 1 ? C.listen : 0), 0) + carryLearn.reduce((s, id) => s + learnCost(BY_ID[id]), 0);
     const log = bi === 0 ? S.fNewLog : S.newLog;
-    const sel = ((Array.isArray(log[date]) && bi !== extraBi) || cap.held || todaySec <= 0) ? { ids: [], learn: [], cost: 0 } : selectNew(bi, date, S, C, raw, todaySec);
+    const sel = ((Array.isArray(log[date]) && bi !== extraBi && extraBi !== "all") || cap.held || todaySec <= 0) ? { ids: [], learn: [], cost: 0 } : selectNew(bi, date, S, C, raw, todaySec);
     return { reviews: rev, newIds: carry.concat(sel.ids), picked: sel.ids, learnIds: carryLearn.concat(sel.learn), sec: (raw + sel.cost) * 1.15 };
   };
   const B = settings.budget * 60, regOnly = blockPlan(1, 0);
@@ -579,7 +579,7 @@ const homeOf = () => (session && session.mode === "sched" ? "today" : "library")
 // bi undefined: today's one session, irregular verbs then regular verbs. bi 0 or 1: one block only (the "Do now" extras).
 function buildSession(bi, extra) {
   const both = bi === undefined, inSession = i => both || i === bi;
-  const date = todayStr(), C = avgCosts(), p = plan(date, curState(), C, extra ? bi : -1);
+  const date = todayStr(), C = avgCosts(), p = plan(date, curState(), C, extra ? (both ? "all" : bi) : -1);
   [0, 1].filter(inSession).forEach(i => {
     const x = p.blocks[i];
     if (i === 0) x.picked.forEach(k => { fsched.forms[k] = { step: 0, enc: 0, due: date, intro: date }; });
@@ -636,7 +636,7 @@ function enterPart(p) {
   // Two passes: speaking first, then listening. Irregular cards are shuffled across verbs, tenses and persons.
   const order = list => (s.bi === 0 ? spread(list) : list);
   s.queue = order(speak).concat(order(listen));
-  if (p === "done") { s.done = true; s.finishedAt = Date.now(); recordHist(s); toast(s.only === undefined ? "Session complete ✓" : "Section complete ✓"); maybeAutoBackup(); syncNow("done"); }
+  if (p === "done") { s.done = true; s.finishedAt = Date.now(); recordHist(s); if (s.task) markTaskDone(s.task, s.date); toast(s.only === undefined ? "Session complete ✓" : "Section complete ✓"); maybeAutoBackup(); syncNow("done"); }
   saveSession();
   if (p === "learn" || p === "done") { navigate("today"); return; }
   navigate("study");
@@ -644,7 +644,7 @@ function enterPart(p) {
 }
 function qSpec(it) { return { verbId: it.verbId, kind: it.kind, tense: it.tense, kf: it.kf || null, person: it.person || null, key: !!it.key, xi: Number.isInteger(it.xi) ? it.xi : null, pat: it.pat || null, mode: it.mode || null, first: !!it.first, retry: !!it.retry }; }
 function sessionData(s) { const o = Object.assign({}, s); o.queue = (s.queue || []).map(qSpec); delete o.undo; return o; }
-function saveSession() { if (session && session.mode === "sched") lsSet(KEYS.session, JSON.stringify(sessionData(session))); }
+function saveSession() { if (session && session.mode === "sched") session.u = Date.now(); if (session && session.mode === "sched") lsSet(KEYS.session, JSON.stringify(sessionData(session))); }
 function restoreSession(o) {
   const s = Object.assign({}, o);
   // A card saved by an older version may no longer be scheduled (v6.8 key cards): it is dropped, not graded.

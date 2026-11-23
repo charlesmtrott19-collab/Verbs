@@ -57,9 +57,11 @@ test("a 365-day simulation from this data, with a 7-day break, never goes over 3
   } finally { app.close(); }
 });
 
+// Only meaningful on a backup made before v6.8: later backups already hold key cards that have since been studied.
+const migrated = data && Object.keys(data.formsched.forms).some(k => k.endsWith("|*"));
 // 14 days, not 7: a 7-day window can cut between two days when a group of cards moves by one day (15 vs 14 days).
 // CURRENT (Phase 6 changes): key cards replace 6 person cards per tense, so the forecast must drop (Section 2C).
-test("CURRENT (Phase 6 changes) 14-day forecast of existing cards drops against the previous version, measured as if reviews were on time", { skip: skip || (!OLD && "set VERBES_OLD_INDEX to compare") }, async t => {
+test("CURRENT (Phase 6 changes) 14-day forecast of existing cards drops against the previous version, measured as if reviews were on time", { skip: skip || (!OLD && "set VERBES_OLD_INDEX to compare") || (migrated && "this backup is already on the card model (v6.8+)") }, async t => {
   const probe = await loadApp(); const { addDays, dayDiff } = probe.internals; probe.close();
   const d = onTime(data, addDays, dayDiff);
   const [before, after] = [await forecast(OLD, d), await forecast(undefined, d)];
@@ -67,8 +69,6 @@ test("CURRENT (Phase 6 changes) 14-day forecast of existing cards drops against 
   assert.ok(after < before, `before ${before}, after ${after}`);
 });
 
-// Only meaningful on a backup made before v6.8: later backups already hold key cards that have since been studied.
-const migrated = data && Object.keys(data.formsched.forms).some(k => k.endsWith("|*"));
 test("Phase 6 migration (2C): one key card per started tense, weakest step, nothing due before today", { skip: skip || (migrated && "this backup is already on the card model (v6.8+)") }, async t => {
   const app = await loadApp({ localStorage: exportToStorage(data) });
   try {
