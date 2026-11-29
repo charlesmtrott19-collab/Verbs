@@ -39,7 +39,9 @@ function tasksHTML(t, owed) {
   const line = !owed.length ? "All tasks done. Next task tomorrow."
     : late.length ? `${plural(owed.length, "task")} to do, oldest first: ${owed.map(d => (d === t ? "today" : dayName(d))).join(", ")}.`
     : "Today’s task: one session.";
-  return `<section class="tasks"><div class="dstrip" aria-label="The last 7 days">${strip.join("")}</div><p class="tasksline${late.length ? " owed" : ""}">${esc(line)}</p></section>`;
+  // v6.15: if a past day's task was in fact done (for example its session closed before the end), it can be marked by hand.
+  const mark = late.length ? `<button class="linkbtn sm" data-markday="${esc(late[0])}">Already did ${esc(dayName(late[0]))}? Mark it done</button>` : "";
+  return `<section class="tasks"><div class="dstrip" aria-label="The last 7 days">${strip.join("")}</div><p class="tasksline${late.length ? " owed" : ""}">${esc(line)}</p>${mark}</section>`;
 }
 /* ---------- Today screen ---------- */
 function learnStepHTML(s) {
@@ -208,6 +210,15 @@ $("#scr-today").addEventListener("click", e => {
       const today = todayStr(), extra = Array.isArray(fsched.newLog[today]) || Array.isArray(schedule.newLog[today]);
       session = buildSession(undefined, extra); session.task = owedDays()[0] || null; saveSession();
       nextPart();
+    })();
+    return;
+  }
+  const md = t.closest("[data-markday]");
+  if (md) {
+    const d = md.dataset.markday;
+    (async () => {
+      if (!(await confirmBox(`Mark ${dayName(d)} as done?`, `<p>Only if you did that day’s session. Your cards and schedule don’t change; the day is ticked and the next task unlocks.</p>`, "Mark done"))) return;
+      markTaskDone(d, todayStr()); syncSoon(); renderToday(); toast(`${dayName(d)} marked as done ✓`);
     })();
     return;
   }

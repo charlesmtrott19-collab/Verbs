@@ -107,3 +107,18 @@ test("v6.14: a closed session from an earlier day never comes back from sync, it
     await sleep(50);
   } finally { app.close(); }
 });
+
+test("v6.15: a past day can be marked done by hand, after a confirm; the next task then comes first", async () => {
+  const t0 = today(), probe = await loadApp(), addDays = probe.internals.addDays; probe.close();
+  const d2 = addDays(t0, -2), d1 = addDays(t0, -1);
+  const app = await loadApp({ localStorage: { "frverbs.days": JSON.stringify({ start: d2, done: {} }) } });
+  try {
+    const d = app.window.document;
+    d.querySelector(`[data-markday="${d2}"]`).click();
+    for (let i = 0; i < 200 && !(d.querySelector("#confirmDlg") || {}).open; i++) await sleep(5);
+    d.querySelector("#cOk").click(); await sleep(30);
+    assert.deepEqual(plain(app.internals.owedDays()), [d1, t0]);
+    assert.ok(d.querySelector(`[data-markday="${d1}"]`), "the next missed day is offered");
+    await sleep(50);
+  } finally { app.close(); }
+});
