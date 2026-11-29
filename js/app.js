@@ -118,9 +118,14 @@ function secRow(bi, o) {
 function closeStaleSession() {
   const s = schedSession(); if (!s || s.done || s.date >= todayStr()) return false;
   lsRemove(KEYS.session); if (session && session.mode === "sched") session = null;
-  addNotice(`The session from ${fmtDate(s.date)} was closed. Cards you finished are saved; the rest are due today.`);
+  // v6.14: if every card was answered (only the closing steps were left), the session's task counts as done.
+  if (allAnswered(s)) { markTaskDone(s.task, s.date); addNotice(`The session from ${fmtDate(s.date)} was closed. Every card in it was answered, so its task counts as done.`); }
+  else addNotice(`The session from ${fmtDate(s.date)} was closed. Cards you finished are saved; the rest are due today.`);
+  syncSoon();
   return true;
 }
+// Every card of the session had its result applied (first try, and any miss later put right).
+function allAnswered(s) { const v = isObj(s && s.vs) ? Object.values(s.vs) : []; return !!(s && s.task) && v.length > 0 && v.every(x => x && x.final); }
 function renderToday() {
   closeStaleSession();
   const t = todayStr(), body = $("#todayBody");
@@ -410,7 +415,10 @@ function applyRemote(R) {
     lsSet(KEYS.studyat, R.study.at); saveSettings(true);
   }
   const L = sessRaw();
-  if (isObj(R.session) && (R.session.u || 0) > ((L && L.u) || 0)) {
+  // v6.14: a session from an earlier day is never brought back (it was closed); if every card in it was answered,
+  // its task counts as done. Today's sessions follow the newest copy.
+  if (isObj(R.session) && isDate(R.session.date) && R.session.date < todayStr()) { if (allAnswered(R.session)) markTaskDone(R.session.task, R.session.date); }
+  else if (isObj(R.session) && (R.session.u || 0) > ((L && L.u) || 0)) {
     lsSet(KEYS.session, JSON.stringify(R.session));
     if (!session || session.mode === "sched") { session = restoreSession(R.session); if (currentScreen === "study") resumeSched(); }
   }

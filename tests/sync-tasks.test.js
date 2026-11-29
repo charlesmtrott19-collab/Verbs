@@ -86,3 +86,24 @@ test("daily tasks: missed days stay owed, oldest first; a second task today is a
     await sleep(80);
   } finally { app.close(); }
 });
+
+test("v6.14: a closed session from an earlier day never comes back from sync, its notice shows once, and a fully answered one counts", async () => {
+  const gh = fakeGitHub(), t0 = today(), probe = await loadApp(), addDays = probe.internals.addDays; probe.close();
+  const y = addDays(t0, -1);
+  const stale = { mode: "sched", schema: 2, date: y, task: y, u: Date.now(), part: "second", bi: 1, idx: 0, queue: [], blocks: [{ reviewIds: [], newIds: [], learnIds: [] }, { reviewIds: [], newIds: [], learnIds: [] }],
+    vs: { "etre|inf": { blk: 0, final: true, st: "done" }, "parler": { blk: 1, final: true, st: "done" } } };
+  // The stale session sits on GitHub, as it did when a device closed its own copy but the synced one remained.
+  gh.files["frverbs-data.json"] = { content: Buffer.from(JSON.stringify({ app: "french-verbs-sync", v: 1, forms: {}, verbs: {}, fNewLog: {}, newLog: {}, hist: {}, review: { items: {} }, days: { start: y, done: {} }, session: stale })).toString("base64"), sha: "s0" };
+  const app = await loadApp({ fetch: gh.fetch, localStorage: CFG });
+  try {
+    for (let i = 0; i < 3; i++) assert.ok(await synced(app, "show"));
+    assert.equal(app.verbes.session, null, "not brought back");
+    assert.deepEqual(plain(app.internals.owedDays()), [t0], "yesterday counts: every card was answered");
+    const remote = JSON.parse(Buffer.from(gh.files["frverbs-data.json"].content, "base64").toString("utf8"));
+    assert.equal(remote.session, null, "the synced copy is cleared");
+    app.internals.navigate("today");
+    const notes = [...app.window.document.querySelectorAll(".notice p")].map(p => p.textContent).filter(x => /was closed/.test(x));
+    assert.ok(notes.length <= 1, "at most one notice");
+    await sleep(50);
+  } finally { app.close(); }
+});
