@@ -1,4 +1,4 @@
-// Phase 3 (v6.3) planning rules on generated data: the daily review cap and its order, the v6.3 migration, and a break.
+// Phase 3 (v6.3) planning rules on generated data: the daily review cap and its order, and a break.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -51,26 +51,6 @@ test("under the cap nothing is held and new cards still come", async () => {
     assert.equal(p.held, 0);
     assert.equal(p.blocks[0].reviews.length, 40);
     assert.ok(p.blocks[0].newIds.length > 0);
-  } finally { app.close(); }
-});
-
-test("migration: a reviewed card without lastDate gets one; step and due never change; one backup; safe to repeat", async () => {
-  const forms = {
-    "etre|inf": { step: 3, enc: 3, intro: "2026-10-01", due: "2026-11-05" },                                  // no lastDate
-    "etre|present|je": { step: 2, enc: 2, intro: "2026-10-01", lastDate: "2026-10-30", due: "2026-11-01" },  // has one
-    "etre|present|tu": { step: 0, enc: 0, intro: T, due: T }                                                 // not yet seen
-  };
-  const ls = { "frverbs.formsched": JSON.stringify({ schema: 1, forms, newLog: {}, migrated: true }) };
-  const app = await loadApp({ localStorage: ls });
-  try {
-    const F = plain(app.verbes.formsched.forms);
-    assert.deepEqual(F["etre|inf"], Object.assign({}, forms["etre|inf"], { lastDate: "2026-11-01" }), "due minus the 4-day ladder gap");
-    assert.deepEqual(F["etre|present|je"], forms["etre|present|je"]);
-    assert.deepEqual(F["etre|present|tu"], forms["etre|present|tu"]);
-    assert.equal(app.verbes.formsched.sched, 2);
-    assert.deepEqual(plain(app.internals.listBundles().map(b => b.label)), ["before-v6.3-scheduler"]);
-    app.internals.migrateSched();
-    assert.equal(app.internals.listBundles().length, 1, "running again changes nothing and makes no new copy");
   } finally { app.close(); }
 });
 

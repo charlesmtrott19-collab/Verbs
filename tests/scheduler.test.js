@@ -15,7 +15,6 @@ const pick = (e, ...ks) => Object.fromEntries(ks.map(k => [k, e[k]]));
 
 test.before(async () => { app = await loadApp(); S = app.internals; });
 test.after(() => app && app.close());
-test.beforeEach(() => S.setSetting("lapse", "on"));
 
 test("ladder constants (starting values to test)", () => {
   assert.deepEqual(plain(S.OFFSETS), [1, 3, 7, 14, 30, 60, 180]);
@@ -92,19 +91,11 @@ test("In proportion: a miss drops the card to a gap about a quarter of the one i
   });
 });
 
-test("Gentle: one step back", () => {
-  S.setSetting("lapse", "gentle");
-  const e = { step: 5, enc: 5, intro: D, lastDate: day(14), due: day(30) };
-  S.applyResult(e, false, day(30));
-  assert.deepEqual(pick(e, "step", "due"), { step: 4, due: day(37) });
-});
-
 test("invariants: due always after the review day, never more than 365 days on; a miss never moves a card up", () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  ["on", "gentle"].forEach(mode => {
-    S.setSetting("lapse", mode);
-    for (let run = 0; run < 200; run++) {
+  ["on"].forEach(mode => {
+      for (let run = 0; run < 200; run++) {
       const e = fresh();
       for (let i = 0; i < 15; i++) {
         const when = S.addDays(e.due, Math.floor(rnd() * 40) - 3);       // a little early, on time, or up to 36 days late
@@ -119,9 +110,4 @@ test("invariants: due always after the review day, never more than 365 days on; 
       }
     }
   });
-});
-
-test("a saved miss rule of Off (removed in v6.1) loads as In proportion", async () => {
-  const old = await loadApp({ localStorage: { "frverbs.settings": JSON.stringify({ schema: 1, lapse: "off" }) } });
-  try { assert.equal(old.verbes.settings.lapse, "on"); } finally { old.close(); }
 });

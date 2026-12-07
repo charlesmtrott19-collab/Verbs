@@ -151,7 +151,7 @@ function enRegular(v, t, p) {
   return out || "";
 }
 
-function prepareVerb(raw, i) {
+function prepareVerb(raw) {
   const en = raw.english.trim().replace(/^to go \/ come home$/, "to go home, to come home"), G = RULESX[raw.group];
   const persons = Array.isArray(raw.persons) ? PERSONS.filter(p => raw.persons.includes(p)) : PERSONS.slice();
   const v = {
@@ -160,74 +160,12 @@ function prepareVerb(raw, i) {
     persons, impersonal: persons.length === 1 && persons[0] === "il", family: filled(raw.family) ? raw.family.trim() : "",
     expressions: Array.isArray(raw.expressions) ? raw.expressions : [], section: isObj(G) && filled(G.like) ? G.like : raw.group,
     phonetic: raw.phonetic.trim(), auxiliary: raw.reflexive ? "être" : raw.auxiliary || "avoir", stemPhon: raw.stemPhon || "",
-    hAspire: !!raw.hAspire, test: !!raw.test, order: i, raw, tables: {}, keyRows: [],
+    hAspire: !!raw.hAspire, test: !!raw.test, raw, tables: {},
     rank: raw.rank, rankNum: parseFloat(raw.rank.slice(1))
   };
   TENSE_KEYS.forEach(t => { v.tables[t] = buildTable(v, t); });
-  if (v.type === "irregular") {
-    v.keyRows = TENSE_KEYS.filter(t => TENSES[t].keyForm !== false).map(t => {
-      const r = v.tables[t].rows[0];
-      return Object.assign({}, r, { key: t, label: TENSES[t].name, tense: t });
-    });
-  }
   return v;
 }
 
 function groupLabel(g) { return g === "irregular" ? "Irregular" : (isObj(RULESX[g]) && filled(RULESX[g].name) ? RULESX[g].name : g); }
 function typeName(v) { return v.type === "irregular" ? "Irregular verb" : "Regular -" + RULESX[v.group].infinitiveEnding + " verb"; }
-
-// Sections and subsections come from the data, never from a fixed list.
-function buildSections() {
-  const types = [];
-  VERBS_OK.forEach(v => {
-    let T = types.find(x => x.type === v.type);
-    if (!T) { T = { type: v.type, label: TYPE_LABEL[v.type] || v.type, groups: [], verbs: [] }; types.push(T); }
-    T.verbs.push(v);
-    let G = T.groups.find(x => x.group === v.group);
-    if (!G) { G = { group: v.group, label: groupLabel(v.group), verbs: [] }; T.groups.push(G); }
-    G.verbs.push(v);
-  });
-  const rank = t => { const i = TYPE_ORDER.indexOf(t); return i < 0 ? 99 : i; };
-  types.sort((a, b) => rank(a.type) - rank(b.type));
-  const gk = Object.keys(RULESX);
-  const gr = g => (g === "irregular" ? -1 : gk.indexOf(g));
-  types.forEach(T => { T.groups.sort((a, b) => gr(a.group) - gr(b.group)); T.verbs.sort((a, b) => a.rankNum - b.rankNum); T.groups.forEach(G => G.verbs.sort((a, b) => a.rankNum - b.rankNum)); });
-  return types;
-}
-function verbsInScope(scope) {
-  if (!scope || scope === "all") return VERBS_OK.slice();
-  const p = scope.split(":");
-  if (p[0] === "type") return VERBS_OK.filter(v => v.type === p[1]);
-  if (p[0] === "group") return VERBS_OK.filter(v => v.type === p[1] && v.group === p[2]);
-  if (p[0] === "verb") return VERBS_OK.filter(v => v.id === p[1]);
-  return VERBS_OK.slice();
-}
-function scopeLabel(scope) {
-  if (!scope || scope === "all") return "All verbs";
-  const p = scope.split(":");
-  if (p[0] === "type") return TYPE_LABEL[p[1]] || p[1];
-  if (p[0] === "group") return groupLabel(p[2]);
-  if (p[0] === "verb") return BY_ID[p[1]] ? BY_ID[p[1]].french : p[1];
-  return "All verbs";
-}
-function scopeOptions() {
-  const out = [["all", "All verbs"]];
-  SECTIONS.forEach(T => {
-    out.push(["type:" + T.type, T.label]);
-    if (T.type === "regular" || T.groups.length > 1) T.groups.forEach(G => out.push([`group:${T.type}:${G.group}`, "   " + G.label]));
-  });
-  return out;
-}
-
-/* ---------- cards ---------- */
-function cardsFor(verbs, content) {
-  const out = [];
-  verbs.forEach(v => {
-    out.push({ verbId: v.id, kind: "main" });
-    if (content === "key" && v.keyRows.length) out.push({ verbId: v.id, kind: "keyforms" });
-    if (content === "full") TENSE_KEYS.forEach(t => out.push({ verbId: v.id, kind: "tense", tense: t }));
-  });
-  return out;
-}
-function cardKeyOf(c) { return c.kind === "main" ? "main" : c.kind === "keyforms" ? "keyforms" : "t:" + c.tense; }
-function cardName(c) { return c.kind === "main" ? "Main card" : c.kind === "keyforms" ? "Key forms" : TENSES[c.tense].name; }

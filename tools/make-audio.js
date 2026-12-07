@@ -3,8 +3,6 @@
 //
 //   OPENAI_API_KEY=sk-... node tools/make-audio.js            record what is missing (asks before spending)
 //   node tools/make-audio.js --dry-run                         show what would be recorded and the cost; spends nothing
-//   OPENAI_API_KEY=sk-... node tools/make-audio.js --regen ~/Downloads/verbes-regenerate-2026-11-02.json
-//                                                              record again the clips flagged "Sounded wrong?"
 // Options: --voices marin,cedar (default)   --full (every line a play button can say, not only the cards)
 //          --yes (no question)   --prune (delete clips the app no longer uses)   --dir <folder> (default: audio/)
 //          --limit 230 (only the first 230 card lines, in the order the app introduces them)
@@ -33,7 +31,7 @@ const lineKey = L => L.lang + "|" + L.t;
 const fileId = (voice, L, rev) => crypto.createHash("sha1").update([voice, L.lang, L.t, MODEL, INSTR[L.lang], rev || 0].join("\u0001")).digest("hex").slice(0, 12);
 
 function parseArgs(argv) {
-  const o = { voices: DEFAULT_VOICES.slice(), full: false, yes: false, dry: false, prune: false, regen: null, dir: path.join(ROOT, "audio") };
+  const o = { voices: DEFAULT_VOICES.slice(), full: false, yes: false, dry: false, prune: false, dir: path.join(ROOT, "audio") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--voices") o.voices = String(argv[++i] || "").split(",").map(x => x.trim()).filter(Boolean);
@@ -41,7 +39,6 @@ function parseArgs(argv) {
     else if (a === "--yes") o.yes = true;
     else if (a === "--dry-run") o.dry = true;
     else if (a === "--prune") o.prune = true;
-    else if (a === "--regen") o.regen = argv[++i];
     else if (a === "--dir") o.dir = path.resolve(argv[++i]);
     else if (a === "--limit") { o.limit = parseInt(argv[++i], 10); if (!(o.limit > 0)) throw new Error("--limit needs a number of lines"); }
     else throw new Error("Unknown option " + a + ". See the top of tools/make-audio.js.");
@@ -120,21 +117,6 @@ async function run(argv, deps = {}) {
   let target = deps.lines ? (o.full ? deps.lines.full : deps.lines.cards) : (o.full ? full : await appLines("cards"));
   // --limit N: only the first N card lines in study order (record the rest later; nothing is recorded twice).
   if (o.limit && !o.full) target = (deps.lines ? target : await appLines("order")).slice(0, o.limit);
-
-  // Regeneration: each flagged clip that is still current gets a new revision (so a new file id), and its old file goes.
-  if (o.regen) {
-    const f = readJSON(path.resolve(o.regen));
-    if (!f || f.type !== "regenerate" || !Array.isArray(f.items)) throw new Error("That file is not a regeneration list exported from the app.");
-    let n = 0;
-    f.items.forEach(x => {
-      const L = { t: x.text, lang: x.lang }, k = x.voice + "|" + lineKey(L);
-      if (!VOICES.includes(x.voice) || fileId(x.voice, L, rev[k]) !== x.id) return;   // already regenerated, or unknown
-      try { fs.unlinkSync(path.join(o.dir, x.voice, x.id + ".mp3")); } catch (e) {}
-      rev[k] = (rev[k] || 0) + 1; n++;
-    });
-    log(`Regeneration list: ${n} of ${f.items.length} clip(s) will be recorded again.`);
-    f.items.forEach(x => { const L = { t: x.text, lang: x.lang }; if (!target.some(T => lineKey(T) === lineKey(L)) && full.some(F => lineKey(F) === lineKey(L))) target.push(L); });
-  }
 
   const todo = [];
   o.voices.forEach(v => target.forEach(L => { if (!exists(path.join(o.dir, v, fileId(v, L, rev[v + "|" + lineKey(L)]) + ".mp3"))) todo.push({ v, L }); }));

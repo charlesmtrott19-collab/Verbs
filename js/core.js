@@ -4,15 +4,13 @@
 /* =========================================================================
    CONSTANTS AND SMALL HELPERS
    ========================================================================= */
-const APP_VERSION = "6.16";
+const APP_VERSION = "6.17";
 const SCHEMA = 1;
 // Storage keys. NEVER rename these: saved progress lives under them.
-const KEYS = { settings: "frverbs.settings", progress: "frverbs.progress", schedule: "frverbs.schedule", timing: "frverbs.timing", session: "frverbs.session", formsched: "frverbs.formsched", history: "frverbs.history", lastbackup: "frverbs.lastbackup", sync: "frverbs.sync", syncat: "frverbs.syncat", review: "frverbs.review", aikey: "frverbs.aikey", aibad: "frverbs.aibad", aistats: "frverbs.aistats", clipcache: "frverbs.clipcache", backup: "frverbs.backup.", days: "frverbs.days", studyat: "frverbs.studyat", studysnap: "frverbs.studysnap", logsync: "frverbs.logsync" };
+const KEYS = { settings: "frverbs.settings", schedule: "frverbs.schedule", timing: "frverbs.timing", session: "frverbs.session", formsched: "frverbs.formsched", history: "frverbs.history", lastbackup: "frverbs.lastbackup", sync: "frverbs.sync", syncat: "frverbs.syncat", aibad: "frverbs.aibad", backup: "frverbs.backup.", days: "frverbs.days", studyat: "frverbs.studyat", studysnap: "frverbs.studysnap", logsync: "frverbs.logsync" };
 const EXPORT_SCHEMA = 4;
 const TYPE_ORDER = ["irregular", "regular"];
 const GLOSS = { present: "now, or what usually happens", passe_compose: "finished past: I did, I have done", imparfait: "ongoing past: I was doing, I used to do", futur: "future: I will do", conditionnel: "would: I would do, polite requests" };
-const GLOSS_S = { present: "now", passe_compose: "finished past", imparfait: "ongoing past", futur: "future", conditionnel: "would" };
-const TYPE_LABEL = { irregular: "Irregular verbs", regular: "Regular verbs" };
 
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -25,7 +23,6 @@ const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.6a1 1 0 0 0 1.7-.8V5.7a1 1 0 0 0-1.7-.8L8 8.5H5a1 1 0 0 0-1 1z" fill="currentColor"/><path d="M16.5 8.6a4.8 4.8 0 0 1 0 6.8M19 6.2a8.4 8.4 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-  mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15z" fill="currentColor"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 
@@ -81,8 +78,8 @@ function makeBackup(label, raw) {
 }
 // Before an import, reset or restore, every store is copied into one bundle, so the whole state can be put back
 // together. The newest 3 bundles are kept, and separately the newest 3 single-store copies.
-const BUNDLE_STORES = [["settings", KEYS.settings], ["progress", KEYS.progress], ["schedule", KEYS.schedule], ["formsched", KEYS.formsched],
-  ["review", KEYS.review], ["timing", KEYS.timing], ["session", KEYS.session], ["history", KEYS.history], ["days", KEYS.days]];
+const BUNDLE_STORES = [["settings", KEYS.settings], ["schedule", KEYS.schedule], ["formsched", KEYS.formsched],
+  ["timing", KEYS.timing], ["session", KEYS.session], ["history", KEYS.history], ["days", KEYS.days]];
 const BUNDLE_PREFIX = KEYS.backup + "bundle.";
 function makeBundle(label) {
   const stores = {};
@@ -123,43 +120,15 @@ function pruneBackups() {
 }
 
 /* ---------- settings ---------- */
-const DEFAULTS = {
-  autoplay: true, direction: "en-fr", phonetics: "always", mic: true,
-  voice: "", rate: 0.9, theme: "system", textSize: 1,
-  repeatAudio: 1, repeatPile: true, swipe: true, haptics: true, animations: true, keyLegend: true,
-  practiseContent: "main", practiseOrder: "order",
-  maxNew: 8, secondPass: true, sectionOrder: ["irregular", "er", "ir", "re"],
-  budget: 30, budgetIrr: 20, budgetReg: 10, maxNewForms: 20, autoBackup: true,
-  lapse: "on", reviewTarget: 7,
-  aiVoices: true
-};
-const CHOICES = {
-  direction: ["en-fr", "fr-en", "mixed"], phonetics: ["always", "tap", "hidden"], theme: ["system", "light", "dark"],
-  textSize: [0, 1, 2, 3], repeatAudio: [1, 2], practiseContent: ["main", "key", "full"], practiseOrder: ["order", "shuffle"],
-  maxNew: [2, 4, 6, 8, 10, 12],
-  budget: [20, 25, 30, 35, 40, 45], budgetIrr: [15, 18, 20], budgetReg: [5, 10, 15], maxNewForms: [10, 15, 20, 25, 30],
-  lapse: ["gentle", "on"], reviewTarget: [3, 5, 7]
-};
-const SCALE = [0.9, 1, 1.15, 1.3];
+const DEFAULTS = { autoplay: true, aiVoices: true, autoBackup: true, budget: 30, maxNewForms: 20, maxNew: 8, secondPass: true };
+const CHOICES = { budget: [20, 25, 30, 35, 40, 45], maxNewForms: [10, 15, 20, 25, 30], maxNew: [2, 4, 6, 8, 10, 12] };
 function freshDefaults() { return JSON.parse(JSON.stringify(DEFAULTS)); }
 let settings = freshDefaults();
 
 function cleanSettings(o) {
   const s = freshDefaults();
   if (!isObj(o)) return s;
-  Object.keys(DEFAULTS).forEach(k => {
-    const v = o[k], d = DEFAULTS[k];
-    if (v === undefined) return;
-    if (CHOICES[k]) { if (CHOICES[k].includes(v)) s[k] = v; }
-    else if (Array.isArray(d)) { if (Array.isArray(v) && v.every(x => typeof x === "string")) s[k] = v.slice(); }
-    else if (k === "rate") { if (typeof v === "number" && v >= 0.5 && v <= 1.3) s[k] = v; }
-    else if (typeof d === "boolean") { if (typeof v === "boolean") s[k] = v; }
-    else if (typeof d === "string") { if (typeof v === "string") s[k] = v; }
-  });
-  // v6.4: the two section budgets became one daily budget. Carry over their total, to the nearest choice.
-  if (o.budget === undefined && typeof o.budgetIrr === "number" && typeof o.budgetReg === "number") {
-    const sum = o.budgetIrr + o.budgetReg; s.budget = CHOICES.budget.reduce((a, b) => (Math.abs(b - sum) < Math.abs(a - sum) ? b : a));
-  }
+  Object.keys(DEFAULTS).forEach(k => { const v = o[k]; if (CHOICES[k] ? CHOICES[k].includes(v) : typeof v === "boolean") s[k] = v; });
   return s;
 }
 function loadSettings() {
@@ -177,7 +146,7 @@ function loadSettings() {
 }
 // v6.12: the study settings (they decide what a session asks) are synced between devices; the newest change wins.
 // Display and voice settings stay on each device.
-const STUDY_KEYS = ["budget", "maxNew", "maxNewForms", "secondPass", "lapse", "reviewTarget", "sectionOrder"];
+const STUDY_KEYS = ["budget", "maxNew", "maxNewForms", "secondPass"];
 const studyOf = s => STUDY_KEYS.reduce((o, k) => (o[k] = s[k], o), {});
 function saveSettings(fromSync) {
   lsSet(KEYS.settings, JSON.stringify(Object.assign({ schema: SCHEMA }, settings)));
@@ -185,38 +154,10 @@ function saveSettings(fromSync) {
   if (snap !== was) { lsSet(KEYS.studysnap, snap); if (was !== null && !fromSync) lsSet(KEYS.studyat, new Date().toISOString()); }
 }
 
-/* ---------- progress: { schema, verbs: { verbId: { cardKey: record } } } ---------- */
-let progress = { schema: SCHEMA, verbs: {} };
-function loadProgress() {
-  const raw = lsGet(KEYS.progress);
-  if (raw == null) return { schema: SCHEMA, verbs: {} };
-  try {
-    const o = JSON.parse(raw);
-    if (!isObj(o) || typeof o.schema !== "number" || !isObj(o.verbs)) throw new Error("bad");
-    if (o.schema > SCHEMA) throw new Error("newer");
-    return o;
-  } catch (e) {
-    const k = makeBackup("progress-damaged", raw);
-    addNotice(`Your saved progress was damaged and couldn’t be read, so it has started fresh. The damaged copy is kept in this browser under “${k}”. If you have an export file, import it from Settings.`);
-    return { schema: SCHEMA, verbs: {} };
-  }
-}
-function saveProgress() { lsSet(KEYS.progress, JSON.stringify(progress)); }
-function getRec(verbId, key) {
-  const v = progress.verbs[verbId];
-  return isObj(v) && isObj(v[key]) ? v[key] : null;
-}
-function ensureRec(verbId, key) {
-  if (!isObj(progress.verbs[verbId])) progress.verbs[verbId] = {};
-  const v = progress.verbs[verbId];
-  if (!isObj(v[key])) v[key] = { seen: 0, known: 0, missed: 0 };
-  return v[key];
-}
-
 /* =========================================================================
    VERB DATA: LOAD AND VALIDATE
    ========================================================================= */
-let TENSE_KEYS = [], PERSONS = [], VERBS_OK = [], BY_ID = {}, PROBLEMS = [], FATAL = "", SECTIONS = [];
+let TENSE_KEYS = [], PERSONS = [], VERBS_OK = [], BY_ID = {}, PROBLEMS = [], FATAL = "";
 let RULESX = {}, AUX = null;
 const brokenGroups = new Set();
 const rankSeen = new Set();
@@ -341,7 +282,7 @@ function loadData() {
     let prepared = null;
     try {
       checkVerb(raw, errs, seen);
-      if (!errs.length) prepared = prepareVerb(raw, i);
+      if (!errs.length) prepared = prepareVerb(raw);
     } catch (ex) { errs.push("couldn’t be read (" + (ex && ex.message || ex) + ")"); }
     if (errs.length) PROBLEMS.push({ where, errs });
     else { VERBS_OK.push(prepared); BY_ID[prepared.id] = prepared; seen.add(prepared.id); rankSeen.add(rankKey(prepared.rank)); }

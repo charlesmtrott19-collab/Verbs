@@ -29,11 +29,6 @@ function loadSessionRaw() {
   if (raw == null) return null;
   try {
     const o = JSON.parse(raw);
-    if (isObj(o) && o.mode === "sched" && o.schema !== 2) {
-      lsRemove(KEYS.session);
-      addNotice("A session from the previous version was closed. Everything you had finished is saved; the rest comes back as new cards.");
-      return null;
-    }
     if (!isObj(o) || o.mode !== "sched" || !isDate(o.date) || !Array.isArray(o.queue) || !isObj(o.vs) || !Array.isArray(o.blocks)) throw new Error("bad");
     return o;
   } catch (e) {
@@ -49,7 +44,7 @@ const saveTiming = () => lsSet(KEYS.timing, JSON.stringify(timing));
 /* ---------- per-form schedule (irregular verbs): frverbs.formsched ---------- */
 // A "unit" is one scheduled card. Irregular verbs: "id|inf" (the infinitive) and "id|tense|person" (one form).
 // Regular verbs: just the verb id, stored in schedule.verbs as before.
-const freshForms = () => ({ schema: 1, forms: {}, newLog: {}, migrated: false });
+const freshForms = () => ({ schema: 1, forms: {}, newLog: {} });
 let fsched = freshForms();
 function loadForms() {
   const o = loadStore(KEYS.formsched, "form schedule", x => isObj(x) && typeof x.schema === "number" && isObj(x.forms), freshForms);
@@ -57,184 +52,6 @@ function loadForms() {
   return o;
 }
 const saveForms = () => lsSet(KEYS.formsched, JSON.stringify(fsched));
-// v6.3: gaps count from the last review, so every reviewed card needs lastDate. Older entries lacking it get the
-// date the ladder implies (due date minus the step's gap). Step and due date are never changed. Safe to run again.
-function migrateSched() {
-  const missing = [];
-  [fsched.forms, schedule.verbs].forEach(st => Object.keys(st).forEach(k => { const e = st[k]; if (isObj(e) && (e.enc || 0) > 0 && !isDate(e.lastDate) && isDate(e.due)) missing.push(e); }));
-  if (missing.length && !makeBundle("before-v6.3-scheduler")) return;   // no copy, no change; tried again next start
-  missing.forEach(e => { const s = Math.max(1, Math.min(8, e.step | 0)); e.lastDate = addDays(e.due, -LADDER[s - 1]); });
-  if (missing.length || fsched.sched !== 2 || schedule.sched !== 2) { fsched.sched = 2; schedule.sched = 2; saveForms(); saveSchedule(); }
-}
-
-/* ---------- To review: cards missed at their first try, read aloud until ticked off. Key: frverbs.review ---------- */
-// Never changes the schedule. Items: { on: date missed, reads, done: date ticked off or "", u: last change in ms }, or { rm: true, u } once removed.
-const freshReview = () => ({ schema: 1, items: {}, seeded: false });
-let review = freshReview();
-const REVIEW_KEEP_DAYS = 30;
-function cleanReview(o) {
-  const r = freshReview(); if (!isObj(o)) return r;
-  r.seeded = !!o.seeded;
-  if (isObj(o.items)) Object.keys(o.items).forEach(k => {
-    const x = o.items[k]; if (!isObj(x)) return;
-    const u = Number.isFinite(x.u) ? x.u : 0;
-    if (x.rm === true) { r.items[k] = { rm: true, u }; return; }
-    if (!isDate(x.on)) return;
-    r.items[k] = { on: x.on, reads: Number.isInteger(x.reads) && x.reads >= 0 ? Math.min(x.reads, 99) : 0, done: isDate(x.done) ? x.done : "", u };
-    if (Array.isArray(x.rd)) r.items[k].rd = x.rd.filter(isDate).slice(-REVIEW_RIGHT_DAYS);
-  });
-  return r;
-}
-function loadReview() { return cleanReview(loadStore(KEYS.review, "to-review list", x => isObj(x) && isObj(x.items), freshReview)); }
-const saveReview = () => lsSet(KEYS.review, JSON.stringify(review));
-const reviewTarget = () => settings.reviewTarget || 7;
-function reviewPrune() {
-  const today = todayStr(), cut = Date.now() - REVIEW_KEEP_DAYS * 86400000; let n = 0;
-  Object.keys(review.items).forEach(k => {
-    const x = review.items[k];
-    if ((x.rm && x.u < cut) || (x.done && dayDiff(x.done, today) > REVIEW_KEEP_DAYS)) { delete review.items[k]; n++; }
-  });
-  if (n) saveReview();
-}
-function reviewTouch(k, patch) { review.items[k] = Object.assign({}, review.items[k], patch, { u: Date.now() }); saveReview(); syncSoon(); }
-// To review (v6.4, recall): review a card by hearing or seeing its prompt, saying it, then checking. It clears once it is
-// right on REVIEW_RIGHT_DAYS different days (rd: the days it was right). Never changes the schedule.
-const REVIEW_RIGHT_DAYS = 2;
-function reviewRecall(k, knew, date) {
-  const x = review.items[k]; if (!x || x.rm || x.done) return;
-  const t = date || todayStr(), rd = Array.isArray(x.rd) ? x.rd.slice() : [];
-  if (knew && !rd.includes(t)) rd.push(t);
-  reviewTouch(k, { rd, done: rd.length >= REVIEW_RIGHT_DAYS ? t : "" });
-}
-function startReviewSession() {
-  const ks = reviewActive(); if (!ks.length) return;
-  startSession(ks.map(k => unitSpec(k)), "To review", "shuffle");
-  if (session) session.toReview = true;
-}
-function reviewAdd(k, date) { if (!reviewValid(k)) return; review.items[k] = { on: date, reads: 0, done: "", u: Date.now() }; saveReview(); }
-function reviewRead(k) {
-  const x = review.items[k]; if (!x || x.rm || x.done) return;
-  const reads = x.reads + 1;
-  reviewTouch(k, { reads, done: reads >= reviewTarget() ? todayStr() : "" });
-}
-function reviewBack(k) { const x = review.items[k]; if (x && !x.rm) reviewTouch(k, { reads: 0, done: "" }); }
-function reviewRemove(k) { if (review.items[k]) { review.items[k] = { rm: true, u: Date.now() }; saveReview(); syncSoon(); } }
-function reviewActive() {
-  const it = review.items;
-  return Object.keys(it).filter(k => !it[k].rm && !it[k].done && reviewValid(k))
-    .sort((a, b) => it[b].on.localeCompare(it[a].on) || (it[b].u - it[a].u) || (a < b ? -1 : 1));
-}
-function reviewDoneList() {
-  const it = review.items;
-  return Object.keys(it).filter(k => !it[k].rm && it[k].done && reviewValid(k)).sort((a, b) => it[b].done.localeCompare(it[a].done) || (a < b ? -1 : 1));
-}
-// First run of v5.5: carry over cards whose latest review was a miss in the last two weeks.
-function reviewSeed() {
-  if (review.seeded) return;
-  const today = todayStr(); let n = 0;
-  const take = (k, e) => {
-    if (e && e.missed === true && isDate(e.lastDate) && dayDiff(e.lastDate, today) <= 14 && unitValid(k) && !review.items[k]) { review.items[k] = { on: e.lastDate, reads: 0, done: "", u: Date.now() }; n++; }
-  };
-  Object.keys(fsched.forms).forEach(k => take(k, fsched.forms[k]));
-  Object.keys(schedule.verbs).forEach(id => { if (BY_ID[id] && BY_ID[id].type === "regular" && !BY_ID[id].pattern) take(id, schedule.verbs[id]); });
-  review.seeded = true; saveReview();
-  if (n) addNotice(`${plural(n, "card")} you missed in the last two weeks ${n === 1 ? "was" : "were"} added to To review, in the Library.`);
-}
-function mergeReview(L, R) {
-  const out = {};
-  [L, R].forEach(o => { if (!isObj(o)) return; Object.keys(o).forEach(k => { const x = o[k]; if (!isObj(x)) return; if (!out[k] || (x.u || 0) > (out[k].u || 0)) out[k] = x; }); });
-  return out;
-}
-function reviewMarks(vid, t) {
-  const set = new Set();
-  Object.keys(review.items).forEach(k => { const x = review.items[k]; if (x.rm || x.done) return; const p = k.split("|"); if (p.length === 3 && p[0] === vid && p[1] === t) set.add(p[2]); });
-  return set;
-}
-function reviewHasVerb(v) { const x = review.items[v.type === "irregular" ? v.id + "|inf" : v.id]; return !!(x && !x.rm && !x.done); }
-function reviewItem(k) {
-  const p = k.split("|"), v = BY_ID[p[0]]; if (!v) return null;
-  if (p.length === 1 || p[1] === "inf") return { fr: v.french, meta: p.length === 1 ? "regular verb" : "infinitive", en: v.english, say: [v.french], enSay: v.english };
-  if (p[1] === "x") { const x = v.expressions[+p[2]]; return x ? { fr: x.fr, meta: v.french + " · expression", en: x.en, say: [x.fr], enSay: x.en } : null; }
-  const tab = v.tables[p[1]], r = tab && tab.rows.find(x => x.key === p[2]); if (!r) return null;
-  // English: one line per meaning. il · elle · on gives "he is / she is / one is"; a repeated meaning (ils · elles) shows once.
-  let lines = r.subs ? Array.from(new Set(r.subs.map(x => String(x.en || "").split("\n")[0]).filter(Boolean))) : (r.enL && r.enL.length ? r.enL.slice() : String(r.en || "").split("\n").filter(Boolean));
-  if (!lines.length) lines = [v.english];
-  return { fr: r.subs ? r.subs.map(x => x.fr).join(" · ") : r.fr, meta: v.french + " · " + TENSES[p[1]].name, en: lines.join("\n"), say: clipsOf([r]), enSay: lines.join(". ") };
-}
-// French clips then one English clip per card. `spans` maps each card to the clip numbers it covers, for the row highlight.
-function reviewClips(keys) {
-  const clips = [], spans = {};
-  keys.forEach(k => {
-    const it = reviewItem(k); if (!it) return;
-    const a = clips.length;
-    it.say.forEach(t => clips.push(t));
-    if (it.enSay) clips.push({ t: it.enSay, lang: "en" });
-    spans[k] = Array.from({ length: clips.length - a }, (_, i) => a + i).join(" ");
-  });
-  return { clips, spans };
-}
-function reviewRowHTML(k, spans, done) {
-  const it = reviewItem(k), x = review.items[k]; if (!it || !x) return "";
-  return `<li class="rvrow"${spans && spans[k] ? ` data-clips="${spans[k]}"` : ""}><div class="rvtxt"><div class="rvfr" lang="fr">${esc(it.fr)}</div><div class="rvmeta">${esc(it.meta)} · missed ${esc(fmtDate(x.on))}</div><div class="rven">${escL(it.en)}</div></div>` +
-    `<div class="rvbtns">${playClipsBtn(it.say, "Play", "Play " + it.fr)}` +
-    (done ? `<button class="ghost sm" data-rback="${esc(k)}">Put back</button>`
-      : `<span class="rvprog">Right on ${(x.rd || []).length} of ${REVIEW_RIGHT_DAYS} days</span><button class="linkbtn sm" data-rrem="${esc(k)}">Remove</button>`) + `</div></li>`;
-}
-// v6.11: To review grouped by verb, then tense, each one collapsible. A tense shows its full table (English, Play all)
-// with the missed persons marked, then the cards themselves (progress, Remove).
-function reviewGroupsHTML(keys, sp) {
-  const byVerb = new Map();
-  keys.forEach(k => { const id = unitVerb(k); if (!BY_ID[id]) return; if (!byVerb.has(id)) byVerb.set(id, []); byVerb.get(id).push(k); });
-  const tenseOf = k => { const p = k.split("|"); return p.length === 3 ? p[1] : p[1] === "inf" || p.length === 1 ? "inf" : p[1]; };
-  const tname = t => (t === "inf" ? "Infinitive" : t === "x" ? "Expressions" : TENSES[t] ? TENSES[t].name : t);
-  return Array.from(byVerb.entries()).sort((a, b) => BY_ID[a[0]].rankNum - BY_ID[b[0]].rankNum || (BY_ID[a[0]].type < BY_ID[b[0]].type ? -1 : 1)).map(([id, ks]) => {
-    const v = BY_ID[id], groups = new Map();
-    ks.forEach(k => { const t = tenseOf(k); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(k); });
-    const order = ["inf", "x"].concat(TENSE_KEYS);
-    const inner = Array.from(groups.entries()).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, gk]) => {
-      const tab = TENSES[t] && v.tables[t], persons = gk.map(k => k.split("|")[2]).filter(Boolean);
-      const label = tname(t) + (persons.length ? ` (${persons.map(p => (PRONOUNS[p] && PRONOUNS[p].fr) || p).join(", ")})` : "");
-      return `<details class="rvtense"><summary>${esc(label)}</summary>` +
-        (tab ? `<div class="ctablehead"><span>${esc(v.french)} · ${esc(TENSES[t].name)}</span>${playAllBtn(tab.rows, "Play all")}</div>${tableHTML(tab.rows, { en: true, review: new Set(persons) })}` : "") +
-        `<ul class="rvlist">${gk.map(k => reviewRowHTML(k, sp, false)).join("")}</ul></details>`;
-    }).join("");
-    return `<details class="rvverb"><summary><span class="lfr" lang="fr">${esc(v.french)}</span> <span class="count">${esc(v.gloss || v.english)} · ${plural(ks.length, "card")}</span></summary>` +
-      `<div class="btnrow"><button class="ghost sm" data-rverb="${esc(id)}">Review this verb</button></div>${inner}</details>`;
-  }).join("");
-}
-function reviewHTML() {
-  const act = reviewActive(), dn = reviewDoneList(), sp = reviewClips(act).spans;
-  let h = `<section class="lib rvsec" id="rvsec"><div class="libhead"><div><h2>To review</h2><p class="count">${act.length ? `${plural(act.length, "card")} you missed. Review them: see or hear each one, say it, then check. A card clears once you get it right on ${REVIEW_RIGHT_DAYS} different days.` : "Nothing to review. Cards you miss in your daily session appear here."}</p></div>` +
-    (act.length ? `<div class="btnrow"><button class="primary sm" data-rstart>Review now</button><button class="play" data-rplayall aria-label="Play all to review, French then English">${ICON.play}<span>Play all</span></button><button class="ghost sm" data-rclear>Clear list</button></div>` : "") + "</div>";
-  if (act.length) h += reviewGroupsHTML(act, sp);
-  if (dn.length) h += `<details class="shelpbox"><summary>Done (${dn.length}), kept for ${REVIEW_KEEP_DAYS} days</summary><ul class="rvlist">${dn.map(k => reviewRowHTML(k, null, true)).join("")}</ul></details>`;
-  return h + "</section>";
-}
-function renderReviewSec() { const el = $("#reviewSec"); if (el) el.innerHTML = reviewHTML(); }
-let lastRead = { k: "", t: 0 };
-$("#reviewSec").addEventListener("click", async e => {
-  const t = e.target;
-  const say = t.closest("[data-say]"); if (say) { speak(sayArg(say), say); return; }
-  if (t.closest("[data-rstart]")) { startReviewSession(); return; }
-  const rv = t.closest("[data-rverb]");
-  if (rv) { const ks = reviewActive().filter(k => unitVerb(k) === rv.dataset.rverb); if (ks.length) { startSession(ks.map(k => unitSpec(k)), "To review: " + BY_ID[rv.dataset.rverb].french, "shuffle"); if (session) session.toReview = true; } return; }
-  const pa = t.closest("[data-rplayall]"); if (pa) { const c = reviewClips(reviewActive()).clips; if (c.length) speak(c, pa); return; }
-  const rd = t.closest("[data-rread]");
-  if (rd) {
-    const k = rd.dataset.rread, now = Date.now();
-    if (lastRead.k === k && now - lastRead.t < 600) return; // a double tap counts once
-    lastRead = { k, t: now };
-    stopSpeech(); reviewRead(k); renderReviewSec(); return;
-  }
-  const rm = t.closest("[data-rrem]"); if (rm) { stopSpeech(); reviewRemove(rm.dataset.rrem); renderReviewSec(); return; }
-  const bk = t.closest("[data-rback]"); if (bk) { reviewBack(bk.dataset.rback); renderReviewSec(); return; }
-  if (t.closest("[data-rclear]")) {
-    const act = reviewActive();
-    if (await confirmBox("Clear To review?", `<p>This removes ${plural(act.length, "card")} from the list. They come back only if you miss them again. Your schedule is not affected.</p>`, "Clear", true)) {
-      stopSpeech(); act.forEach(reviewRemove); renderReviewSec();
-    }
-  }
-});
 const isFormUnit = k => k.indexOf("|") > 0;
 const unitVerb = k => k.split("|")[0];
 /* ---------- card model (Phase 6, v6.8: Section 2C, D3, D7) ----------
@@ -252,7 +69,7 @@ function makePatterns() {
   VERBS_OK.forEach(v => { if (v.type === "regular" && !gs.includes(v.section)) gs.push(v.section); });
   gs.forEach(g => TENSE_KEYS.forEach(t => {
     const p = { id: "~" + g + "." + t, type: "regular", pattern: true, group: g, section: g, ptense: t, french: "-" + g + " verbs · " + TENSES[t].name,
-      english: "", gloss: "", rank: "R000", rankNum: 0, order: 1e6 + PATTERNS.length, tables: {}, keyRows: [], expressions: [], persons: [] };
+      english: "", gloss: "", rank: "R000", rankNum: 0, tables: {}, expressions: [], persons: [] };
     PATTERNS.push(p); BY_ID[p.id] = p;
   }));
 }
@@ -275,9 +92,6 @@ function unitValid(k) {
   if (p[2] === KEY) return keyTense(v, p[1]);
   return !keyTense(v, p[1]) && !!tab.rows.find(r => r.key === p[2]);
 }
-// A form that exists in the tables, scheduled or not (To review keeps the person a key card asked).
-const formExists = k => { const p = k.split("|"), v = BY_ID[p[0]], tab = v && p.length === 3 && v.tables[p[1]]; return !!(tab && tab.rows.find(r => r.key === p[2])); };
-const reviewValid = k => unitValid(k) || formExists(k);
 function unitSpec(k, mode) {
   const p = k.split("|"), pv = BY_ID[k];
   if (pv && pv.pattern) return { verbId: k, kind: "form", pat: k, tense: pv.ptense, person: null, mode: mode || "en-fr" };
@@ -311,33 +125,6 @@ function sampled(spec) {
   if (spec.key) spec.person = samplePerson(BY_ID[spec.verbId], spec.tense, fsched.forms[unitKey(spec)]);
   return spec;
 }
-// v6.8: one key card per predictable tense replaces its person cards (Section 2C). It takes the weakest step among them
-// and the earliest due date (never before today); its person history starts from their last dates and miss flags.
-// Expression verbs: each expression card takes the weakest présent card. The old entries stay, no longer scheduled, so
-// going back to v6.7 restores them exactly. Safe to run again: a card that already exists is never changed.
-function migrateCards() {
-  const today = todayStr(), add = {}, ok = e => isObj(e) && Number.isInteger(e.step) && isDate(e.due);
-  const olds = (v, t) => v.tables[t].rows.map(r => [r.key, fsched.forms[v.id + "|" + t + "|" + r.key]]).filter(x => ok(x[1]));
-  const merge = list => {
-    const w = list.map(x => x[1]).sort((a, b) => a.step - b.step || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0))[0];
-    const due = list.map(x => x[1].due).sort()[0], intro = list.map(x => x[1].intro).filter(isDate).sort()[0];
-    const e = { step: w.step, enc: w.enc || 0, due: due < today ? today : due, intro: intro || due, pp: {}, pm: {} };
-    if (isDate(w.lastDate)) e.lastDate = w.lastDate;
-    if (w.dir) e.dir = w.dir;
-    list.forEach(([p, x]) => { if (isDate(x.lastDate)) e.pp[p] = x.lastDate; if (x.missed) e.pm[p] = 1; });
-    return e;
-  };
-  VERBS_OK.forEach(v => {
-    if (v.type !== "irregular") return;
-    if (exprVerb(v)) { const o = olds(v, "present"); if (o.length) v.expressions.forEach((x, i) => { const k = v.id + "|x|" + i; if (!fsched.forms[k]) add[k] = merge(o); }); return; }
-    TENSE_KEYS.filter(t => keyTense(v, t)).forEach(t => { const k = v.id + "|" + t + "|" + KEY, o = olds(v, t); if (!fsched.forms[k] && o.length) add[k] = merge(o); });
-  });
-  const n = Object.keys(add).length;
-  if (!n || !makeBundle("before-v6.8-cards")) return 0;   // no copy, no change; tried again next start
-  Object.assign(fsched.forms, add); saveForms();
-  addNotice(`Version 6.8 tests each tense after the présent with one key card that asks a different person each time. ${plural(n, "key card")} took over from the forms you had started, at their weakest step. A backup is kept in this browser.`);
-  return n;
-}
 const unitStore = (S, k) => (isFormUnit(k) ? S.forms : S.verbs);
 function entryOfU(S, k) {
   const e = unitStore(S, k)[k];
@@ -348,26 +135,6 @@ function unitCost(k, C, dir) {
   return dir === "fr-en" ? C.listen : dir === "en-fr" ? spk : (spk + C.listen) / 2;
 }
 const introduced = (S, v) => (v.type === "irregular" ? verbUnits(v).every(k => S.forms[k]) : !!S.verbs[v.id]);
-// One-off move from the v3.1 per-verb schedule: every form starts at its verb's current step and due date.
-function migrateForms() {
-  if (fsched.migrated) return;
-  let moved = 0;
-  const have = VERBS_OK.filter(v => v.type === "irregular" && entryOf(schedule, v.id));
-  if (have.length) {
-    makeBackup("pre-v4-schedule", JSON.stringify(schedule));
-    have.forEach(v => {
-      const e = schedule.verbs[v.id];
-      verbUnits(v).forEach((k, i) => {
-        if (fsched.forms[k]) return;
-        fsched.forms[k] = { step: e.step, enc: e.enc || 0, due: e.step >= 3 ? addDays(e.due, i % 4) : e.due, intro: isDate(e.intro) ? e.intro : e.due };
-      });
-      moved++;
-    });
-  }
-  fsched.migrated = true; saveForms();
-  if (moved) addNotice(`Version 4 now schedules every irregular form separately. ${plural(moved, "irregular verb")} you had already started carried over with the same step and due date. A backup of your old schedule is kept in this browser.`);
-}
-
 /* ---------- steps, costs and cards ---------- */
 function entryOf(S, id) {
   const e = S.verbs[id];
@@ -377,14 +144,8 @@ function entryOf(S, id) {
 // The step a card drops back to after a first-attempt miss on review step k (0 means no penalty).
 // New cards (step 0) and the first, 1-day review (step 1) don't drop back: a miss keeps them where they are,
 // due tomorrow (see applyResult). Since v6.1 a miss never moves a card up.
-// On: reviews at 3, 7, 14 and 30 days go back to the 1-day step; 60 days, 180 days and long-term go back to the 7-day step.
-// Gentle: one step back.
-function lapseStep(k) {
-  const m = settings.lapse;
-  if (!(k >= 2)) return 0;
-  if (m === "gentle") return k - 1;
-  return LAPSE_TO[Math.min(8, k)];
-}
+// Reviews at 3, 7, 14 and 30 days go back to the 1-day step; 60 days, 180 days and long-term go back to the 7-day step.
+const lapseStep = k => (k >= 2 ? LAPSE_TO[Math.min(8, k)] : 0);
 // Put a card back on ladder step s: its next review is the ladder gap below that step, counted from `date`.
 function relapse(e, s, date) {
   e.step = s; e.due = addDays(date, LADDER[Math.max(0, s - 1)]);
@@ -444,7 +205,7 @@ const byRank = (a, b) => a.rankNum - b.rankNum;
 function schedSections() {
   const gs = [];
   VERBS_OK.forEach(v => { if (!gs.includes(v.section)) gs.push(v.section); });
-  const order = settings.sectionOrder.filter(g => gs.includes(g));
+  const order = ["irregular", "er", "ir", "re"].filter(g => gs.includes(g));
   gs.forEach(g => { if (!order.includes(g)) order.push(g); });
   return order;
 }
@@ -573,7 +334,6 @@ function partLabel(s) {
 // The second pass (v6.11): today's new cards, plus every card missed or graded Hard at its first try. It is practice:
 // only the first try of the day sets the schedule, so nothing here moves a card.
 function secondIds(s, bi) { bi = bi === undefined ? (s.bi || 0) : bi; return Object.keys(s.vs).filter(k => unitValid(k) && s.vs[k].blk === bi && (s.vs[k].isNew || s.vs[k].fail || s.vs[k].hard)); }
-function dirFor() { return session && session.mode === "sched" ? "en-fr" : resolveDir(); }
 const homeOf = () => (session && session.mode === "sched" ? "today" : "library");
 
 // bi undefined: today's one session, irregular verbs then regular verbs. bi 0 or 1: one block only (the "Do now" extras).
@@ -673,7 +433,7 @@ function commitSched(it, wrongKeys, grade) {
   const s = session, k = unitKey(it), st = unitStore({ forms: fsched.forms, verbs: schedule.verbs }, k);
   const vs = s.vs[k] || (s.vs[k] = { st: "todo", left: 0, open: 1, fail: false, isNew: false, blk: s.bi || 0 });
   const tk = it.mode === "listen" ? "listen" : it.kind;
-  s.undo.push({ data: JSON.stringify(sessionData(s)), id: k, entry: st[k] ? JSON.stringify(st[k]) : null, kind: tk, rev: review.items[k] ? JSON.stringify(review.items[k]) : null });
+  s.undo.push({ data: JSON.stringify(sessionData(s)), id: k, entry: st[k] ? JSON.stringify(st[k]) : null, kind: tk });
   if (s.undo.length > 30) s.undo.shift();
   if (!Array.isArray(timing[tk])) timing[tk] = [];
   const secs = Math.min(120, Math.max(1, (Date.now() - (it.t0 || Date.now())) / 1000));
@@ -695,7 +455,6 @@ function commitSched(it, wrongKeys, grade) {
     if (it.key && prev) { prev.pp = Object.assign({}, prev.pp, { [it.person]: s.date }); saveForms(); }
   }
   if (it.first) { if (anyWrong) vs.fail = true; else if (grade === "hard") vs.hard = true; vs.left = 0; }
-  if (it.first && anyWrong) reviewAdd(it.key || it.pat ? it.verbId + "|" + it.tense + "|" + it.person : k, s.date);
   if (!anyWrong) finalizeUnit(k);
   vs.open = Math.max(0, vs.open - 1);
   if (anyWrong) {
@@ -706,7 +465,6 @@ function commitSched(it, wrongKeys, grade) {
   }
   if (vs.open === 0) vs.st = "done";
   s.committed = s.idx;
-  haptic();
   saveSession(); syncSoon();
 }
 // Only the first attempt of the day changes a card's step.
@@ -724,10 +482,9 @@ function finalizeUnit(k) {
 function undoSched() {
   const s = session, u = s.undo.pop();
   if (!u) return;
-  stopSpeech(); stopListening();
+  stopSpeech();
   const st = unitStore({ forms: fsched.forms, verbs: schedule.verbs }, u.id);
   if (u.entry) st[u.id] = JSON.parse(u.entry); else delete st[u.id];
-  if ("rev" in u) { if (u.rev) review.items[u.id] = JSON.parse(u.rev); else delete review.items[u.id]; saveReview(); }
   if (Array.isArray(timing[u.kind])) timing[u.kind].pop();
   if (u.logId) logDB.del(u.logId);
   saveSchedule(); saveForms(); saveTiming();
@@ -749,7 +506,6 @@ function renderSchedTop() {
   $("#sTitle").textContent = partLabel(s);
   $("#sScore").innerHTML = `<span>${progText(s, c)}</span>`;
   $("#sFill").style.width = (c.total ? c.done / c.total * 100 : 0) + "%";
-  $("#sSub").hidden = true;
 }
 // 4C: "12 of 48 · about 9 min left".
 function progText(s, c) { return `${c.done} of ${c.total} · about ${Math.max(1, plannedMin(s) - Math.round(s.elapsedMs / 60000))} min left`; }
@@ -778,10 +534,10 @@ setInterval(() => {
    Learning = introduced; Reviewing = right after a gap of 7+ days; Retained = right after 30+; Mastered = right after 60+
    in both speaking and listening. Only attempts after the latest miss count, so a lapse starts the climb again.
    Cards learnt before the log began: the step they had reached shows the gaps they passed (step 5+ passed a 7-day
-   review, step 7+ a 30-day one); Mastered always needs the log. Persistent mistake = 4 or more lapses. */
+   review, step 7+ a 30-day one); Mastered always needs the log. */
 const ST = ["new", "learning", "reviewing", "retained", "mastered"];
 const ST_LABEL = { new: "New", learning: "Learning", reviewing: "Reviewing", retained: "Retained", mastered: "Mastered" };
-const ST_REV = 7, ST_RET = 30, ST_MAS = 60, PERSIST = 4;
+const ST_REV = 7, ST_RET = 30, ST_MAS = 60;
 function logIndex() {
   if (logIdx) return logIdx;
   logIdx = new Map();
@@ -791,18 +547,14 @@ function logIndex() {
 }
 const verbCards = v => (v.type === "irregular" ? verbUnits(v) : [v.id]);
 function cardStatus(k) {
-  const e = entryOfU({ forms: fsched.forms, verbs: schedule.verbs }, k), all = logIndex().get(k) || [];
-  const recs = all.filter(r => !r.p), lapses = recs.filter(r => r.g === "miss" && (r.step || 0) > 0).length;
-  // Key cards: misses by the person asked (log field per), starting from the old person cards' miss flags.
-  const pm = Object.assign({}, e && isObj(e.pm) ? e.pm : {});
-  recs.forEach(r => { if (r.per && r.g === "miss") pm[r.per] = (pm[r.per] || 0) + 1; });
-  const out = { k, status: "new", lapses, persistent: lapses >= PERSIST, e, recs, all, inferred: false, pm };
+  const e = entryOfU({ forms: fsched.forms, verbs: schedule.verbs }, k), recs = (logIndex().get(k) || []).filter(r => !r.p);
+  const out = { k, status: "new", e };
   if (!e && !recs.length) return out;
   let i = recs.length - 1; while (i >= 0 && recs[i].g !== "miss") i--;
   const since = recs.slice(i + 1), ok = r => r.g !== "miss" && typeof r.gap === "number";
   let best = 0;
   since.forEach(r => { if (ok(r) && r.gap >= ST_RET) best = 2; else if (ok(r) && r.gap >= ST_REV) best = Math.max(best, 1); });
-  if (i < 0) { const s0 = recs.length ? recs[0].step || 0 : e.step, inf = s0 >= 7 ? 2 : s0 >= 5 ? 1 : 0; if (inf > best) { best = inf; out.inferred = true; } }
+  if (i < 0) { const s0 = recs.length ? recs[0].step || 0 : e.step, inf = s0 >= 7 ? 2 : s0 >= 5 ? 1 : 0; if (inf > best) best = inf; }
   const mastered = ["speak", "listen"].every(m => since.some(r => ok(r) && r.gap >= ST_MAS && r.m === m));
   out.status = mastered ? "mastered" : ["learning", "reviewing", "retained"][best];
   return out;
@@ -817,10 +569,9 @@ function verbStatus(v) {
   const core = tenses.present === "mastered" && (tenses.passe_compose === "mastered" || !("passe_compose" in tenses));
   const complete = TENSE_KEYS.every(t => tenses[t] === "mastered");
   const dues = cs.filter(c => c.e).map(c => c.e.due).sort();
-  return { status, tenses, cards: cs, persistent: cs.filter(c => c.persistent), core, complete, due: dues[0] || null,
+  return { status, tenses, cards: cs, core, complete, due: dues[0] || null,
     label: complete ? "Complete" : core ? "Core secure" : ST_LABEL[status] };
 }
-const stTag = (s, extra) => `<span class="stag st-${s}">${esc(ST_LABEL[s])}</span>${extra || ""}`;
 // v6.11: each ring fills in quarters so early progress shows: Learning ¼ (cards on the 1–2 day steps) or ½ (4–7 days),
 // Reviewing ¾, Retained and Mastered full (Mastered darker). The status labels themselves are unchanged.
 function ringFill(st, t) {
@@ -832,26 +583,4 @@ function ringFill(st, t) {
 }
 function tenseDots(st) {
   return `<span class="tdots">${TENSE_KEYS.map(t => `<i class="sd sd-${st.tenses[t]} sf${ringFill(st, t)}" title="${esc(TENSES[t].name)}: ${ST_LABEL[st.tenses[t]]}"></i>`).join("")}</span><span class="sr">${esc(TENSE_KEYS.map(t => TENSES[t].name + " " + ST_LABEL[st.tenses[t]]).join(", "))}</span>`;
-}
-// Plain-language reason for a verb's next review, and the last 10 first attempts (practice included, labelled).
-function verbReason(v, st) {
-  if (st.complete || st.status === "mastered") { const r = st.cards.flatMap(c => c.recs).filter(r => r.g !== "miss" && r.gap >= ST_MAS).pop(); return `Mastered${r ? `: right after ${r.gap} days, both directions` : ""}.`; }
-  const c = st.cards.filter(x => x.e).sort((a, b) => (a.e.due < b.e.due ? -1 : 1))[0];
-  if (!c) return "Not introduced yet. It comes up in the daily session by importance.";
-  const e = c.e, gap = isDate(e.lastDate) ? dayDiff(e.lastDate, e.due) : null, last = c.recs.filter(r => r.g !== "miss").pop();
-  return `Due ${fmtDate(e.due)}: ${last ? `last right on ${fmtDate(last.d)}` : "not yet right at a first try"}${gap !== null ? `, next gap ${plural(gap, "day")}` : ""}.`;
-}
-const unitName = k => { const p = k.split("|"), v = BY_ID[p[0]]; if (!v) return k; if (p.length === 1 || p[1] === "inf") return v.french; if (p[1] === "keyforms") return v.french + " key forms"; if (p.length === 2 || p[2] === KEY) return v.french + " " + TENSES[p[1]].name; if (p[1] === "x") return v.expressions[+p[2]] ? v.expressions[+p[2]].fr : k; const r = v.tables[p[1]] && v.tables[p[1]].rows.find(x => x.key === p[2]); return r ? r.fr : k; };
-function attemptsHTML(st) {
-  const recs = st.cards.flatMap(c => c.all).concat(LOG.filter(r => r.p && r.k && st.cards.length && r.k.split("|")[0] === st.cards[0].k.split("|")[0] && !st.cards.some(c => c.k === r.k)))
-    .sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : (b.t || 0) - (a.t || 0))).slice(0, 10);
-  if (!recs.length) return '<p class="shelp">No attempts logged yet.</p>';
-  const G = { pass: "Right", hard: "Hard", miss: "Again" };
-  return `<table class="attempts"><thead><tr><th>Date</th><th>Card</th><th>Grade</th><th>Gap</th><th>Mode</th></tr></thead><tbody>` +
-    recs.map(r => `<tr><td>${esc(fmtDate(r.d))}</td><td lang="fr">${esc(unitName(r.k))}${r.per ? ` (${esc(r.per)})` : ""}</td><td>${G[r.g] || esc(r.g)}</td><td>${typeof r.gap === "number" ? r.gap + " d" : "–"}</td><td>${r.p ? "practice" : r.m === "listen" ? "listening" : "speaking"}</td></tr>`).join("") + "</tbody></table>";
-}
-function libVerbHTML(v) {
-  const st = verbStatus(v);
-  return `<div class="vstatus"><p>${stTag(st.status)}${st.label !== ST_LABEL[st.status] ? ` <b>${esc(st.label)}</b>` : ""}${st.persistent.length ? '<span class="stag persist">Persistent mistake</span>' : ""} ${esc(verbReason(v, st))}</p>` +
-    `<details class="shelpbox"><summary>Last 10 attempts</summary>${attemptsHTML(st)}</details></div>` + verbDetailHTML(v, st);
 }

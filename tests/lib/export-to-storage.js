@@ -4,9 +4,8 @@ function exportToStorage(d) {
   const ls = {};
   const put = (k, v) => { if (v !== undefined && v !== null) ls["frverbs." + k] = JSON.stringify(v); };
   put("settings", Object.assign({ schema: 1 }, d.settings));
-  put("progress", d.progress); put("schedule", d.schedule); put("formsched", d.formsched);
-  put("review", d.review); put("timing", d.timing); put("history", d.history); put("session", d.session);
-  put("lastbackup", undefined);
+  put("schedule", d.schedule); put("formsched", d.formsched);
+  put("timing", d.timing); put("history", d.history); put("session", d.session); put("days", d.days);
   return ls;
 }
 module.exports = { exportToStorage };

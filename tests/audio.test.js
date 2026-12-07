@@ -16,12 +16,6 @@ test("the app has no OpenAI address, key field or live speech call", () => {
   assert.doesNotMatch(HTML, /aiKeyIn|openai/i);
 });
 
-test("start-up removes an OpenAI key left on the device", async () => {
-  const app = await loadApp({ localStorage: { "frverbs.aikey": "sk-test", "frverbs.aistats": "{}" } });
-  try { const st = app.storage(); assert.equal(st["frverbs.aikey"], undefined); assert.equal(st["frverbs.aistats"], undefined); }
-  finally { app.close(); }
-});
-
 // A fake site: the manifest the script would write for every card line in two voices, and a small mp3 per clip.
 async function siteFor(lines, voices) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "verbes-audio-"));
@@ -68,29 +62,6 @@ test("acceptance: every card of a session has a recorded clip, fetched only from
     assert.equal(calls.length, n, "the second play comes from the device, with no network call");
     assert.ok(calls.every(u => /^audio\//.test(u)), calls.join("\n"));
     assert.equal(I.pickVoice([{ t: "pas enregistré", lang: "fr" }]), "", "a line with no clip uses the browser voice");
-  } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("Sounded wrong? flags the clip, the other voice takes over, and the exported list feeds the script", async () => {
-  const lines = [{ t: "je suis", lang: "fr" }, { t: "tu es", lang: "fr" }];
-  const dir = await siteFor(lines, ["marin", "cedar"]), calls = [];
-  const app = await loadApp({ fetch: fakeFetch(dir, calls) });
-  try {
-    const I = app.internals;
-    await I.loadManifest();
-    assert.ok(I.flagClip("marin", "fr", "je suis"));
-    assert.deepEqual(plain(I.voicesFor("fr", "je suis")), ["cedar"]);
-    const f = plain(I.regenFile());
-    assert.equal(f.type, "regenerate"); assert.equal(f.items.length, 1); assert.equal(f.items[0].voice, "marin");
-    // Run the script on the exported list: only that clip is recorded again, under a new file id.
-    const listFile = path.join(dir, "regen.json"); fs.writeFileSync(listFile, JSON.stringify(f));
-    let recorded = 0;
-    const fake = async () => { recorded++; return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1]).buffer }; };
-    await audio.run(["--dir", dir, "--yes", "--regen", listFile], { fetch: fake, log: () => {}, lines: { cards: lines, full: lines } });
-    assert.equal(recorded, 1);
-    const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
-    assert.notEqual(m.clips["fr|je suis"].marin, f.items[0].id);
-    assert.equal(fs.existsSync(path.join(dir, "marin", f.items[0].id + ".mp3")), false, "the old file is deleted");
   } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

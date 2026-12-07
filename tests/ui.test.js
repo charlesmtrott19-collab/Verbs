@@ -32,11 +32,11 @@ test("control borders use the 3:1 token in light and dark", () => {
   for (const sel of [".ghost{", ".subnav button{", ".seg button{", "select{"]) assert.match(css.slice(css.indexOf(sel), css.indexOf("}", css.indexOf(sel))), /var\(--ctl\)/, sel);
 });
 
-test("three tabs; Settings behind the gear on Today; Learn merged into the Library", async () => {
+test("two tabs; Settings behind the gear on Today; a verb link opens the Library", async () => {
   const app = await loadApp();
   try {
     const d = app.window.document;
-    assert.deepEqual([...d.querySelectorAll("#tabs [data-tab]")].map(b => b.textContent), ["Today", "Library", "Progress"]);
+    assert.deepEqual([...d.querySelectorAll("#tabs [data-tab]")].map(b => b.textContent), ["Today", "Library"]);
     assert.equal(d.querySelectorAll('.subnav [data-tab="learn"]').length, 0);
     d.querySelector('#tabs [data-tab="today"]').click();
     d.querySelector(".gear").click();

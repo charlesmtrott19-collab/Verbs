@@ -91,32 +91,6 @@ test("pattern cards: 15, ready once 5 verbs of the group are in and the tense ha
   } finally { app.close(); }
 });
 
-test("migration: key card takes the weakest step and earliest due (not before today); old entries kept; one backup; safe twice", async () => {
-  const d = today(), past = "2026-01-05", later = "2099-01-01";
-  const forms = {
-    "aller|futur|je": { step: 4, enc: 4, intro: "2025-12-01", lastDate: "2025-12-20", due: later },
-    "aller|futur|tu": { step: 2, enc: 2, intro: "2025-12-01", lastDate: "2025-12-30", due: later, missed: true, dir: "fr-en" },
-    "aller|futur|nous": { step: 5, enc: 5, intro: "2025-11-01", lastDate: "2025-12-10", due: past },
-    "valoir|present|je": { step: 3, enc: 3, intro: "2025-12-01", lastDate: "2025-12-20", due: later }
-  };
-  const ls = { "frverbs.formsched": JSON.stringify({ schema: 1, forms, newLog: {}, migrated: true, sched: 2 }) };
-  const app = await loadApp({ localStorage: ls });
-  try {
-    const F = plain(app.verbes.formsched.forms), I = app.internals;
-    assert.deepEqual(F["aller|futur|*"], { step: 2, enc: 2, due: d, intro: "2025-11-01", lastDate: "2025-12-30", dir: "fr-en",
-      pp: { je: "2025-12-20", tu: "2025-12-30", nous: "2025-12-10" }, pm: { tu: 1 } });
-    ["aller|futur|je", "aller|futur|tu", "aller|futur|nous"].forEach(k => assert.deepEqual(F[k], forms[k], "old entry kept for rollback"));
-    assert.equal(F["valoir|x|0"].step, 3, "expression card takes the présent's weakest");
-    assert.equal(Object.keys(F).filter(k => k.endsWith("|*")).length, 1);
-    assert.deepEqual(plain(I.listBundles().map(b => b.label)), ["before-v6.8-cards"]);
-    assert.equal(I.migrateCards(), 0, "running again changes nothing");
-    assert.equal(I.listBundles().length, 1);
-    assert.equal(I.unitValid("aller|futur|je"), false, "old person cards are no longer scheduled");
-    const st = I.cardStatus("aller|futur|*");
-    assert.deepEqual(plain(st.pm), { tu: 1 });
-  } finally { app.close(); }
-});
-
 test("a 365-day simulation with the offsets stays within 30 minutes a day", async () => {
   const app = await loadApp();
   try {

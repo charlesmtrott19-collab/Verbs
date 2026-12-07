@@ -34,15 +34,6 @@ test("a revealed card shows the whole tense with English and Play all, the asked
   }
 });
 
-test("To review groups cards by verb, then tense, each collapsible", () => {
-  const h = I.reviewGroupsHTML(["etre|futur|tu", "etre|futur|vous", "etre|conditionnel|il", "avoir|inf", "parler"], {});
-  assert.equal((h.match(/class="rvverb"/g) || []).length, 3, "être, avoir, parler");
-  assert.equal((h.match(/class="rvtense"/g) || []).length, 4, "être futur, être conditionnel, avoir infinitive, parler");
-  assert.match(h, /Futur simple \(tu, vous\)/);
-  assert.match(h, /data-rverb="etre"/);
-  assert.ok(h.indexOf("être") < h.indexOf("avoir"), "by importance");
-});
-
 test("rings fill in quarters as cards climb", () => {
   const st = (tenses, steps) => ({ tenses, cards: steps.map((s, i) => ({ k: "x|present|" + i, e: { step: s } })) });
   const T = s => ({ present: s, passe_compose: "new", imparfait: "new", futur: "new", conditionnel: "new" });

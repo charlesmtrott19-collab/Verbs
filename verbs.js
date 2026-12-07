@@ -83,10 +83,6 @@
                     je, tu, il: "allé(e)"   nous, ils: "allé(e)s"   vous: "allé(e)(s)"
      Any other field is ignored.
 
-   KEY FORMS CARD (irregular verbs only)
-     Built automatically from conjugations: the je form of every tense whose TENSES
-     entry does not say keyForm: false. No extra fields are needed.
-
    ----------------------------------------------------------------------------
    PHONETIC KEY (sounds-like)
      Hyphens separate syllables. Read each part as English.
@@ -106,7 +102,6 @@
        name       display name
        formation  how the tense is formed, in plain English
        use        when the tense is used
-       keyForm    false = leave this tense out of the key forms card (omit = included)
      To add a tense: add it here, add a table for it to every irregular verb, and add
      a rule for it to every group in RULES.
 
@@ -150,8 +145,7 @@ const TENSES = {
   present: {
     name: "Présent",
     formation: "Regular verbs: stem + ending (for -er verbs: -e, -es, -e, -ons, -ez, -ent). Irregular verbs have their own forms, which you learn by heart.",
-    use: "What happens now, what usually happens, and general truths: I speak, I am speaking. Also the near future with a time word (je pars demain).",
-    keyForm: false
+    use: "What happens now, what usually happens, and general truths: I speak, I am speaking. Also the near future with a time word (je pars demain)."
   },
   passe_compose: {
     name: "Passé composé",

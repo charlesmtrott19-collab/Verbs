@@ -19,14 +19,14 @@ weaknesses drive what comes back; it must be reliable for months, and progress m
   It replaces the Claude Doc (Claude Code cannot read it). handover/ is gitignored.
 
 ## Commands
-- `npm install` once. `npm test`: 105 pass, 4 skipped (the 4 need a real export).
+- `npm install` once. `npm test`: 92 pass, 2 skipped (the 2 need a real export).
 - `VERBES_EXPORT=/path/outside/repo/backup.json npm test`: real-data checks. The backup must never enter the repo.
 - `npm run validate` (0 errors, 0 warnings required). `npm run export-forms && python3 tests/reference_check.py`
   (needs `pip install mlconjug3`; 0 mismatches required).
 - `node tests/make-golden.js` only for intended changes; report the before/after difference.
 
 ## Rules (used for every phase so far)
-- No code outside the phase being built. One APP_VERSION bump per phase (next: 6.17).
+- No code outside the phase being built. One APP_VERSION bump per phase (next: 6.18).
 - Read only the functions you change. Exact-text edits in one pass, then the full suite once.
 - Every behaviour change gets tests. Tests named "CURRENT (Phase n changes)" are updated in the phase that changes them.
 - Saved data: back up first (makeBundle), migrations safe to run twice, check with tests/real-export.test.js.
@@ -35,9 +35,21 @@ weaknesses drive what comes back; it must be reliable for months, and progress m
 - After each phase: a short status note under that phase in handover/ROADMAP.md, update its "Implementation progress"
   line, and one git commit named "Phase N (vX.Y): ...". Do not push unless Charles asks.
 
-## State (7 Dec 2026, v6.16)
-Done: Phases 0–10 (6 = v6.8, 8 = v6.9, 10 = v6.10), v6.11 feedback fixes, v6.12 full sync and daily tasks, v6.13 fading hints, v6.14 stale-session sync fix, v6.15 mark a day done.
-v6.16 is overhaul Phase 2: schedule reset backup, tappable missed days, and an on-card voice button.
-Audio: 530 card lines recorded in marin, 230 of them in all 6 voices; the rest use the browser voice (Charles: leave for now).
-Overhaul plan (Dec 2026): Phase 3 simplification, then Phase 4 redesign, with a checkpoint after each. Hints to remove: the infinitive and tense cue, the tense-name label, the expression card's base verb, and the sound-alike note.
-Pending: pushing to GitHub. Node and Git are in C:\Program Files (add to PATH). Session A notes and departures are under each phase in handover/ROADMAP.md.
+## State (7 Dec 2026, v6.17)
+Done: Phases 0–10 (6 = v6.8, 8 = v6.9, 10 = v6.10) and v6.11–v6.15.
+Overhaul (Dec 2026): Phase 2 = v6.16 (schedule reset backup, tappable missed days, on-card voice button). Phase 3 = v6.17 (simplification).
+- Removed in Phase 3: Progress tab, To review, microphone, table practice cards, round summary, simulator UI, mark-done, most settings, card hints, old migrations, voicetest.html.
+- Kept: GitHub sync, backups, Library rings, the Tense guide.
+Charles's 8 non-negotiables:
+1. 1,000+ verbs ranked.
+2. About 30 minutes a day of SRS.
+3. AI voices (recorded, never a live API).
+4. EN→FR, FR→EN and audio-only cards.
+5. Progress saved.
+6. A daily calendar.
+7. Missed days done in full without disturbing the SRS.
+8. Regular conjugations introduced gradually.
+Next: Phase 4, a redesign (mockup first, then build).
+Audio: 530 card lines recorded in marin, 230 of them in all 6 voices (leave for now).
+Pending: pushing to GitHub.
+Node and Git are in C:Program Files (add to PATH).

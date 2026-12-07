@@ -19,8 +19,7 @@ function loadVoices() {
   voices = all.filter(v => /^fr([-_]|$)/i.test(v.lang || ""))
     .filter(v => { const k = v.voiceURI + "|" + v.name; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => voiceRank(b) - voiceRank(a));
-  voice = voices.find(v => v.voiceURI === settings.voice) || voices.find(v => v.name === settings.voice) || voices[0] || null;
-  syncVoiceUI();
+  voice = voices[0] || null;
 }
 function setPlaying(btn) {
   if (playingBtn) playingBtn.classList.remove("playing");
@@ -62,28 +61,24 @@ function speak(text, btn, it, force) {
   const lines = normLines(text);
   if (!lines.length) return;
   if (!synth && !clipsActive()) { toast("This browser can’t play speech."); return; }
-  if (listening) stopListening();
   if (synth && !voice) loadVoices();
-  const tok = ++speakTok, times = settings.repeatAudio === 2 ? 2 : 1, queue = lines.length > 1;
+  const tok = ++speakTok, queue = lines.length > 1;
   stopAudioNow();
   markClip(null);
   clipScope = queue && btn ? btn.closest(".ltense, .rvsec, #card") : null;
   setPlaying(btn);
   let vname = "";
   if (force !== null && clipsActive()) vname = force || (it ? (it.aiVoice || (it.aiVoice = pickVoice(lines))) : pickVoice(lines));
-  speakRun(tok, lines, times, queue, vname).catch(() => {}).then(() => { if (tok === speakTok) { markClip(null); setPlaying(null); } });
+  speakRun(tok, lines, queue, vname).catch(() => {}).then(() => { if (tok === speakTok) { markClip(null); setPlaying(null); } });
 }
-async function speakRun(tok, lines, times, queue, vname) {
-  for (let n = 0; n < times; n++) {
-    for (let i = 0; i < lines.length; i++) {
-      if (tok !== speakTok) return;
-      if (vname) for (let j = i; j < Math.min(lines.length, i + 5); j++) aiPrefetch(vname, lines[j]); // keep a few clips ahead
-      markClip(queue ? i : null);
-      await playLine(lines[i], vname, tok);
-      if (tok !== speakTok) return;
-      if (i + 1 < lines.length) await new Promise(r => setTimeout(r, 400));
-    }
-    if (n + 1 < times) await new Promise(r => setTimeout(r, 450));
+async function speakRun(tok, lines, queue, vname) {
+  for (let i = 0; i < lines.length; i++) {
+    if (tok !== speakTok) return;
+    if (vname) for (let j = i; j < Math.min(lines.length, i + 5); j++) aiPrefetch(vname, lines[j]); // keep a few clips ahead
+    markClip(queue ? i : null);
+    await playLine(lines[i], vname, tok);
+    if (tok !== speakTok) return;
+    if (i + 1 < lines.length) await new Promise(r => setTimeout(r, 400));
   }
 }
 // Playback order (D2): the recorded clip in the card's voice (or another recorded voice for this line), then the browser voice.
@@ -117,12 +112,12 @@ function browserLine(L) {
       u.lang = voice ? voice.lang.replace("_", "-") : "fr-FR";
       if (voice) u.voice = voice;
     }
-    u.rate = settings.rate; u.pitch = 1;
+    u.rate = 0.9; u.pitch = 1;
     let fin = false;
     const done = () => { if (fin) return; fin = true; clearTimeout(safetyT); res(); };
     u.onend = done; u.onerror = done;
     clearTimeout(safetyT);
-    safetyT = setTimeout(done, 5000 + L.t.length * 120 / settings.rate);
+    safetyT = setTimeout(done, 5000 + L.t.length * 140);
     try { synth.speak(u); } catch (e) { done(); }
   });
 }
@@ -131,11 +126,11 @@ function browserLine(L) {
    RECORDED VOICES (decision D2, v6.6). tools/make-audio.js generates every clip once, on a laptop, into audio/<voice>/
    and writes audio/manifest.json: { voices: [...], clips: { "fr|je suis": { marin: "<file id>", cedar: "<file id>" } } }.
    The app makes no call to any speech service. Clips come from this site, are kept in IndexedDB so they also play
-   offline, and the browser voice covers anything missing. "Sounded wrong?" puts a clip on a regeneration list that
-   Settings exports for the script; a regenerated clip gets a new file id, so the flag lapses by itself.
+   offline, and the browser voice covers anything missing. The voice button on a card writes a voice off for that line;
+   a re-recorded clip gets a new file id, so its write-off lapses by itself.
    ========================================================================= */
 const aiCfg = { cap: 150 * 1024 * 1024, timeout: 12000 };
-const AUDIO_DIR = "audio/", CLIP_CACHE_VERSION = "pre1";
+const AUDIO_DIR = "audio/";
 let aiLastVoice = "", aiCurRes = null, clipMan = null, clipManP = null;
 let aiAudio = null; try { aiAudio = new Audio(); } catch (e) {}
 function loadManifest() {
@@ -145,7 +140,7 @@ function loadManifest() {
 }
 const clipsActive = () => settings.aiVoices !== false && !!clipMan;
 const clipOf = (lang, text) => { const c = clipMan && clipMan.clips[lang + "|" + text]; return isObj(c) ? c : null; };
-// Regeneration list: { "<voice>|<file id>": { voice, lang, text, id, on } }. Lists from before v6.6 (live AI clips) are dropped.
+// Voice write-offs: { "<voice>|<file id>": { voice, lang, text, id, on } }, kept on this device.
 let regen = null;
 function regenMap() {
   if (!regen) { try { regen = JSON.parse(lsGet(KEYS.aibad) || "{}"); } catch (e) { regen = {}; } if (!isObj(regen)) regen = {}; Object.keys(regen).forEach(k => { if (!isObj(regen[k]) || !regen[k].id) delete regen[k]; }); }
@@ -158,8 +153,6 @@ function flagClip(voice, lang, text) {
 }
 // Voices with an unflagged clip for this line, in the manifest's order.
 const voicesFor = (lang, text) => { const c = clipOf(lang, text); return c ? clipMan.voices.filter(v => c[v] && !regenMap()[v + "|" + c[v]]) : []; };
-// Flags whose clip has since been regenerated (new file id) no longer apply.
-const regenOpen = () => Object.values(regenMap()).filter(x => { const c = clipOf(x.lang, x.text); return c && c[x.voice] === x.id; });
 
 // Review log: one record per card per day, written at its first try in a scheduled session
 // ({ id: "date|card", d, k, g: "pass"|"miss", step, gap, late, m: "speak"|"listen", kind, s, t, v }).
@@ -337,8 +330,7 @@ function voiceBtn(it) {
   const c = cardVoices(it);
   return c ? `<button class="vbtn" data-voice aria-label="Voice ${esc(c.cur)}. Not good? Try another voice" title="Not good? Try another voice">↻ ${esc(c.cur)}</button>` : "";
 }
-// Writes the current voice off for this card's line (kept on this device; also listed for re-recording in Settings),
-// drops its saved copy, and plays the line in another voice. Cards still rotate through the voices that are left.
+// Writes the current voice off for this card's line (kept on this device), drops its saved copy, and plays the line in another voice. Cards still rotate through the voices that are left.
 function changeVoice(it) {
   const c = cardVoices(it); if (!c) return;
   flagClip(c.cur, c.L.lang, c.L.t);
@@ -350,7 +342,7 @@ function changeVoice(it) {
 }
 // The lines tools/make-audio.js records, once each. "cards" (the default): everything a scheduled session speaks by
 // itself (each card's infinitive or form, in speaking and listening) plus expressions. "full" adds every other line
-// a play button can say: il · elle · on and ils · elles variants, regular verbs' tables, and To review's English.
+// a play button can say: il · elle · on and ils · elles variants and regular verbs' tables.
 function allClipLines(scope) {
   const out = [], seen = new Set(), add = (t, lang) => { if (!t) return; const k = lang + "|" + t; if (!seen.has(k)) { seen.add(k); out.push({ t, lang }); } };
   VERBS_OK.forEach(v => {
@@ -361,147 +353,15 @@ function allClipLines(scope) {
   });
   if (scope === "full") VERBS_OK.forEach(v => {
     TENSE_KEYS.forEach(t => clipsOf(v.tables[t].rows).forEach(x => add(x, "fr")));
-    (v.type === "irregular" ? verbUnits(v) : [v.id]).forEach(k => { const r = reviewItem(k); if (r) { r.say.forEach(x => add(x, "fr")); add(r.enSay, "en"); } });
   });
   return out;
 }
 function speakText(it) {
   const v = BY_ID[it.verbId];
   if (it.kind === "main") return Number.isInteger(it.xi) ? v.expressions[it.xi].fr : v.french;
-  if (it.kind === "form") { const r = formRow(it); return r ? r.speak : ""; }
-  return clipsOf(rowsOf(it));
+  const r = formRow(it); return r ? r.speak : "";
 }
 
-/* =========================================================================
-   SPEECH RECOGNITION (French, hint only)
-   ========================================================================= */
-const SRClass = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-let micState = SRClass ? "ok" : "unsupported"; // ok | unsupported | blocked | unavailable
-let rec = null, recTok = 0, listening = false, micPromise = null;
-
-function ensureMic() {
-  // Asking for the microphone directly is what makes Chrome show its permission prompt.
-  if (micPromise) return micPromise;
-  micPromise = (async () => {
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return { ok: true };
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.getTracks().forEach(t => t.stop());
-      return { ok: true };
-    } catch (e) { return { ok: false, reason: (e && e.name) || "error" }; }
-  })();
-  micPromise.then(r => { if (!r.ok) micPromise = null; });
-  return micPromise;
-}
-function setMicState(state) {
-  micState = state;
-  stopListening();
-  if (currentScreen === "study" && session) renderStudy(false);
-  syncSettingsUI();
-}
-if (micState === "ok" && navigator.permissions && navigator.permissions.query) {
-  navigator.permissions.query({ name: "microphone" }).then(st => {
-    const apply = () => {
-      if (st.state === "denied") { if (micState === "ok") setMicState("blocked"); }
-      else if (micState === "blocked") { micPromise = null; setMicState("ok"); }
-    };
-    apply(); st.onchange = apply;
-  }).catch(() => {});
-}
-function toggleMic() {
-  const it = curItem();
-  if (!it || !settings.mic || micState !== "ok") return;
-  if (listening) { stopListening(); return; }
-  stopSpeech();
-  it.micMsg = "";
-  if (it.kind === "main") it.heard = []; // one word: judge the latest attempt only
-  const tok0 = ++recTok;
-  listening = true; refreshMic();
-  ensureMic().then(r => {
-    if (tok0 !== recTok || curItem() !== it) { if (tok0 === recTok) listening = false; return; }
-    if (!r.ok) {
-      listening = false;
-      if (r.reason === "NotAllowedError" || r.reason === "SecurityError") { setMicState("blocked"); return; }
-      it.micMsg = r.reason === "NotFoundError" ? "No microphone was found." : r.reason === "NotReadableError" ? "Another app is using the microphone." : "The microphone couldn’t start. Tap the mic to try again.";
-      refreshMic(); return;
-    }
-    startRecognition(it);
-  });
-}
-function startRecognition(it) {
-  const tok = ++recTok;
-  try { rec = new SRClass(); } catch (e) { listening = false; setMicState("unsupported"); return; }
-  rec.lang = "fr-FR";
-  rec.interimResults = false;
-  rec.maxAlternatives = 5;
-  rec.continuous = it.kind !== "main";
-  rec.onresult = e => {
-    if (tok !== recTok || curItem() !== it) return;
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const res = e.results[i];
-      if (!res.isFinal) continue;
-      const alts = [];
-      for (let j = 0; j < res.length; j++) { const t = (res[j].transcript || "").trim(); if (t) alts.push(t); }
-      if (alts.length) it.heard.push(alts);
-    }
-    it.micMsg = ""; refreshMic();
-  };
-  rec.onerror = e => {
-    if (tok !== recTok) return;
-    const er = e.error;
-    if (er === "not-allowed") { setMicState("blocked"); return; }
-    if (er === "service-not-allowed") { setMicState("unavailable"); return; }
-    it.micMsg = er === "no-speech" ? "Didn’t catch anything. Tap the mic to try again."
-      : er === "network" ? "Speech recognition needs an internet connection."
-      : er === "audio-capture" ? "No microphone found, or another app is using it."
-      : er === "aborted" ? "" : "The mic stopped (" + er + "). Tap to try again.";
-    refreshMic();
-  };
-  rec.onend = () => { if (tok !== recTok) return; listening = false; rec = null; refreshMic(); };
-  try { rec.start(); listening = true; refreshMic(); }
-  catch (e) { listening = false; it.micMsg = "The mic couldn’t start. Tap to try again."; refreshMic(); }
-}
-function stopListening() {
-  recTok++;
-  if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
-  if (listening) { listening = false; refreshMic(); }
-}
-function refreshMic() { if (currentScreen === "study" && session && curItem()) renderCard(false); }
-
-// Matching: lowercase, trim, drop punctuation. Accent-only differences are "close".
+// Text matching for the Library search: lowercase, no punctuation, accents optional.
 function norm(s) { return String(s).toLowerCase().normalize("NFC").replace(/[’‘`´']/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim(); }
 function deacc(s) { return s.normalize("NFD").replace(/\p{M}/gu, ""); }
-function phraseIn(hay, needle) { return !!needle && (" " + hay + " ").indexOf(" " + needle + " ") >= 0; }
-function matchLevel(alts, answers) {
-  const A = answers.map(norm).filter(Boolean), AD = A.map(deacc);
-  let best = 0;
-  for (const t of alts) {
-    const n = norm(t), nd = deacc(n);
-    if (A.some(a => n === a || phraseIn(n, a))) return 2;
-    if (AD.some(a => nd === a || phraseIn(nd, a))) best = 1;
-  }
-  return best;
-}
-function agreeVariants(f) {
-  if (f.indexOf("(") < 0) return [f];
-  return Array.from(new Set([
-    f.replace(/\((e|s)\)/g, ""), f.replace(/\((e|s)\)/g, "$1"),
-    f.replace(/\(e\)/g, "e").replace(/\(s\)/g, ""), f.replace(/\(e\)/g, "").replace(/\(s\)/g, "s")
-  ]));
-}
-function rowAnswers(r) {
-  const P = PRONOUNS[r.person];
-  const prons = r.elided ? [P.elided] : P.fr.split("/").map(s => s.trim() + " ");
-  const out = [];
-  prons.forEach(pr => agreeVariants(r.form).forEach(f => out.push(pr + f)));
-  return out;
-}
-function rowLevels(it, rows) {
-  if (!it.heard.length) return null;
-  const alts = [].concat.apply([], it.heard);
-  return rows.map(r => matchLevel(alts, rowAnswers(r)));
-}
-function badge(level) {
-  return level === 2 ? '<span class="hb ok">heard</span>' : level === 1 ? '<span class="hb close">close (check accents)</span>' : "";
-}
-

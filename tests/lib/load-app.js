@@ -17,11 +17,11 @@ const HOOK_ANCHOR = "window.__verbes = {";
 // some of these functions) still load: missing names are simply left out.
 const HOOK_NAMES = ["applyResult", "lapseStep", "relapse", "addDays", "dayDiff", "verbUnits", "OFFSETS", "GAPS", "LT_GAP",
   "logDB", "aiDB", "makeBundle", "listBundles", "restoreBundle", "pruneBackups", "exportData", "importData",
-  "LADDER", "GOOD_FACTOR", "HARD_FACTOR", "MAX_GAP", "LAPSE_TO", "REVIEW_CAP", "capReviews", "riskOf", "migrateSched", "curState", "soundAlike", "reviewRecall", "REG_MIN",
+  "LADDER", "GOOD_FACTOR", "HARD_FACTOR", "MAX_GAP", "LAPSE_TO", "REVIEW_CAP", "capReviews", "riskOf", "curState", "REG_MIN",
   "verbDetailHTML", "mainHTML", "newItem", "schedSections", "sectionVerbs", "familyText",
-  "allClipLines", "loadManifest", "aiClip", "pickVoice", "voicesFor", "flagClip", "regenOpen", "regenFile", "speakText", "playLine",
-  "cardStatus", "verbStatus", "progressMetrics", "progressHTML", "libVerbHTML", "libList", "loadLog", "paceText", "undo",
-  "unitSpec", "unitValid", "unitKey", "PATTERNS", "migrateCards", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "reviewGroupsHTML", "ringFill", "secondIds", "owedDays", "markTaskDone", "enterPart", "saveSettings", "hintLevel"];
+  "allClipLines", "loadManifest", "aiClip", "pickVoice", "voicesFor", "flagClip", "speakText", "playLine",
+  "cardStatus", "verbStatus", "libList", "loadLog", "undo",
+  "unitSpec", "unitValid", "unitKey", "PATTERNS", "irrOrder", "regOrder", "samplePerson", "sampled", "presentPassed", "TENSE_OFF", "selectNew", "exprHTML", "formHTML", "navigate", "enRegular", "ringFill", "secondIds", "owedDays", "markTaskDone", "enterPart", "saveSettings", "startPractice"];
 const HOOK = "\nwindow.__verbesTest = { setSetting(k, v) { settings[k] = v; } };\n" +
   JSON.stringify(HOOK_NAMES) + ".forEach(n => { try { window.__verbesTest[n] = eval(n); } catch (e) {} });\n";
 
@@ -57,7 +57,8 @@ function loadApp(opts = {}) {
     beforeParse(w) {
       w.HTMLElement.prototype.scrollIntoView = function () {};
       w.scrollTo = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      // Reduced motion, so cards change at once (no fly-out delay between a grade and the next card).
+      w.matchMedia = q => ({ matches: /reduce/.test(q), addEventListener() {}, removeEventListener() {} });
       if (w.HTMLDialogElement) {
         w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
         w.HTMLDialogElement.prototype.close = function () { this.open = false; };

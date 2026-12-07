@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadApp, plain } = require("./lib/load-app");
 
-const STORES = ["settings", "progress", "schedule", "formsched", "review", "timing", "session", "history"].map(n => "frverbs." + n);
+const STORES = ["settings", "schedule", "formsched", "timing", "session", "history", "days"].map(n => "frverbs." + n);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Drives the app like a person: start the irregular section, pass the Learn step, then grade cards.

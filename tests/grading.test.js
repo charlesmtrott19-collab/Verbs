@@ -104,18 +104,16 @@ test("Library practice follows the same rule", async () => {
   const lib = await loadApp();
   try {
     const lw = lib.window, ld = lib.window.document; let t = 1e6;
-    lw.performance.now = () => t; lib.verbes.settings.animations = false;
+    lw.performance.now = () => t;
     ld.querySelector("#tabs [data-tab=library]").click();
-    // v6.7: practice starts from a verb's page in the Library list (Section 3D).
     ld.querySelector('[data-libtoggle="etre"]').click();
     ld.querySelector('#libList [data-practise-verb="etre"]').click();
-    ld.querySelector("#pStart").click();
     const s = lib.verbes.session, la = () => [...ld.querySelectorAll("#actions [data-act]")].map(b => b.dataset.act);
     assert.equal(s.mode, "library");
     assert.deepEqual(la(), ["flip"]);
     t += 1000; ld.dispatchEvent(new lw.KeyboardEvent("keydown", { key: "1", bubbles: true }));
     assert.equal(s.idx, 0); assert.deepEqual(la(), ["dont", "know"]);
     t += 1000; ld.querySelector('#actions [data-act="know"]').click();
-    assert.equal(s.known, 1); assert.ok(s.done, "one card, so the round is finished");
+    assert.equal(s.known, 1);
   } finally { lib.close(); }
 });
