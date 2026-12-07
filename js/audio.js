@@ -95,14 +95,12 @@ async function playLine(L, vname, tok) {
         const blob = await aiClip(v, L.lang, L.t);
         if (tok !== speakTok) return;
         if (blob) {
-          aiCur = { voice: v, lang: L.lang, text: L.t }; showFix();
           const ok = await aiPlayBlob(blob);
           if (ok || tok !== speakTok) return;
         }
       } catch (e) { if (tok !== speakTok) return; }
     }
   }
-  aiCur = null; hideFix();
   if (tok !== speakTok) return;
   await browserLine(L);
 }
@@ -138,7 +136,7 @@ function browserLine(L) {
    ========================================================================= */
 const aiCfg = { cap: 150 * 1024 * 1024, timeout: 12000 };
 const AUDIO_DIR = "audio/", CLIP_CACHE_VERSION = "pre1";
-let aiLastVoice = "", aiCur = null, aiCurRes = null, aiFixT = null, clipMan = null, clipManP = null;
+let aiLastVoice = "", aiCurRes = null, clipMan = null, clipManP = null;
 let aiAudio = null; try { aiAudio = new Audio(); } catch (e) {}
 function loadManifest() {
   if (!clipManP) clipManP = typeof fetch !== "function" ? Promise.resolve(null) : fetch(AUDIO_DIR + "manifest.json", { cache: "no-cache" }).then(r => (r.ok ? r.json() : null))
@@ -327,21 +325,28 @@ function aiPrefetchAhead() {
     if (it.aiVoice) lines.slice(0, 3).forEach(L => aiPrefetch(it.aiVoice, L));
   }
 }
-function showFix() { const el = $("#aiFix"); if (!el) return; el.hidden = false; clearTimeout(aiFixT); aiFixT = setTimeout(hideFix, 10000); }
-function hideFix() { const el = $("#aiFix"); if (el) el.hidden = true; clearTimeout(aiFixT); }
-// "Sounded wrong?": put this clip on the regeneration list, drop its saved copy, and play the line in another voice.
-async function aiFix() {
-  const c = aiCur; hideFix(); if (!c) return;
-  const cl = clipOf(c.lang, c.text);
-  flagClip(c.voice, c.lang, c.text);
-  if (cl && cl[c.voice]) await aiDB.del(c.voice + "|" + cl[c.voice]);
-  const left = voicesFor(c.lang, c.text);
-  stopSpeech(); syncAiUI();
-  const it = curItem();
-  if (!left.length) { toast("Added to the regeneration list. No other voice has this one, so the browser voice plays it."); speak([{ t: c.text, lang: c.lang }], undefined, undefined, null); return; }
-  if (it && it.aiVoice === c.voice) it.aiVoice = left[0];
-  toast("Added to the regeneration list. Trying " + left[0] + ".");
-  speak([{ t: c.text, lang: c.lang }], undefined, undefined, left[0]);
+// v6.16 voice button on a card: the card's main line and the voices it can still use (current voice first).
+function cardVoices(it) {
+  if (!clipsActive() || !it) return null;
+  const lines = normLines(speakText(it)), L = lines[0]; if (!L) return null;
+  const vs = voicesFor(L.lang, L.t); if (vs.length < 2) return null;
+  if (!vs.includes(it.aiVoice)) { const p = pickVoice(lines); it.aiVoice = vs.includes(p) ? p : vs[0]; }
+  return { L, vs, cur: it.aiVoice };
+}
+function voiceBtn(it) {
+  const c = cardVoices(it);
+  return c ? `<button class="vbtn" data-voice aria-label="Voice ${esc(c.cur)}. Not good? Try another voice" title="Not good? Try another voice">↻ ${esc(c.cur)}</button>` : "";
+}
+// Writes the current voice off for this card's line (kept on this device; also listed for re-recording in Settings),
+// drops its saved copy, and plays the line in another voice. Cards still rotate through the voices that are left.
+function changeVoice(it) {
+  const c = cardVoices(it); if (!c) return;
+  flagClip(c.cur, c.L.lang, c.L.t);
+  const cl = clipOf(c.L.lang, c.L.t); if (cl && cl[c.cur]) aiDB.del(c.cur + "|" + cl[c.cur]);
+  const left = c.vs.filter(v => v !== c.cur);
+  it.aiVoice = left[Math.floor(Math.random() * left.length)];
+  renderCard(false);
+  speak(speakText(it), $("#card .cplay .play"), it, it.aiVoice);
 }
 // The lines tools/make-audio.js records, once each. "cards" (the default): everything a scheduled session speaks by
 // itself (each card's infinitive or form, in speaking and listening) plus expressions. "full" adds every other line

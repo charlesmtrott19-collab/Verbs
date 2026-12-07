@@ -417,6 +417,8 @@ function renderCard(animate) {
   if (it.kind === "form" && !formRow(it)) { card.innerHTML = '<p class="cask">This card no longer matches your verb data. Press Know to skip it.</p>'; return; }
   card.innerHTML = (it.kind === "main" ? (Number.isInteger(it.xi) ? exprHTML(it, v) : mainHTML(it, v)) : it.kind === "form" ? formHTML(it, v) : multiHTML(it, v)) +
     (it.retry && !it.revealed ? '<p class="cnote">Retry: reread the full verb first if you need to.</p>' + fullLink(v) : "");
+  const cp = isSingle(it) && card.querySelector(".cplay");   // v6.16: the voice button sits by the card's Play button
+  if (cp) cp.insertAdjacentHTML("beforeend", voiceBtn(it));
 }
 function renderActions() {
   const it = curItem(); if (!it) return;
@@ -443,6 +445,7 @@ $("#card").addEventListener("click", e => {
   if (performance.now() < suppressClickUntil) return;
   const it = curItem(); if (!it) return;
   const t = e.target;
+  if (t.closest("[data-voice]")) { changeVoice(it); return; }
   const say = t.closest("[data-say]");
   if (say) { say.blur(); speak(sayArg(say), say, it); return; }
   if (t.closest("[data-mic]")) { t.closest("[data-mic]").blur(); toggleMic(); return; }

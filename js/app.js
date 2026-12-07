@@ -17,7 +17,8 @@ function loadDays() {
   if (!days.start) { days.start = todayStr(); saveDays(); }
 }
 function mergeDays(L, R) {
-  const a = cleanDays(L), b = cleanDays(R), out = { start: [a.start, b.start].filter(isDate).sort()[0] || "", done: Object.assign({}, b.done, a.done) };
+  // v6.16: the later start wins, so a schedule reset (which starts tasks again on the reset day) clears the missed days everywhere.
+  const a = cleanDays(L), b = cleanDays(R), out = { start: [a.start, b.start].filter(isDate).sort().pop() || "", done: Object.assign({}, b.done, a.done) };
   Object.keys(b.done).forEach(k => { if (a.done[k] && b.done[k] < a.done[k]) out.done[k] = b.done[k]; });
   return out;
 }
@@ -33,11 +34,13 @@ function tasksHTML(t, owed) {
   const strip = [];
   for (let i = 6; i >= 0; i--) {
     const d = addDays(t, -i), st = d < days.start ? "pre" : days.done[d] ? "done" : d === t ? "today" : "missed";
-    strip.push(`<div class="dday d-${st}"><span>${esc(parseD(d).toLocaleDateString(undefined, { weekday: "short" }))}</span><b aria-hidden="true">${{ pre: "", done: "✓", today: "•", missed: "✕" }[st]}</b><small>${parseD(d).getDate()}</small><span class="sr">${esc(fmtDate(d))}: ${{ pre: "before daily tasks", done: "done", today: "today", missed: "missed" }[st]}</span></div>`);
+    const inner = `<span>${esc(parseD(d).toLocaleDateString(undefined, { weekday: "short" }))}</span><b aria-hidden="true">${{ pre: "", done: "✓", today: "•", missed: "✕" }[st]}</b><small>${parseD(d).getDate()}</small><span class="sr">${esc(fmtDate(d))}: ${{ pre: "before daily tasks", done: "done", today: "today", missed: "missed, tap to do it now" }[st]}</span>`;
+    // v6.16: a missed day is a button that starts that day's session.
+    strip.push(st === "missed" ? `<button class="dday d-missed" data-taskday="${d}">${inner}</button>` : `<div class="dday d-${st}">${inner}</div>`);
   }
   const late = owed.filter(d => d < t);
   const line = !owed.length ? "All tasks done. Next task tomorrow."
-    : late.length ? `${plural(owed.length, "task")} to do, oldest first: ${owed.map(d => (d === t ? "today" : dayName(d))).join(", ")}.`
+    : late.length ? `${plural(owed.length, "task")} to do: ${owed.map(d => (d === t ? "today" : dayName(d))).join(", ")}. Tap a ✕ day to do its session.`
     : "Today’s task: one session.";
   // v6.15: if a past day's task was in fact done (for example its session closed before the end), it can be marked by hand.
   const mark = late.length ? `<button class="linkbtn sm" data-markday="${esc(late[0])}">Already did ${esc(dayName(late[0]))}? Mark it done</button>` : "";
@@ -65,6 +68,7 @@ function cleanHist(o) {
     if (!isDate(d) || !isObj(o[d])) return;
     const e = {};
     ["irr", "reg"].forEach(k => { const x = o[d][k]; if (isObj(x)) e[k] = { new: (Array.isArray(x.new) ? x.new : []).filter(y => Array.isArray(y) && typeof y[0] === "string").map(y => [y[0], (Array.isArray(y[1]) ? y[1] : []).filter(z => typeof z === "string")]) }; if (e[k] && typeof x.n === "number") e[k].n = x.n; });
+    if (isDate(o[d].on)) e.on = o[d].on;   // v6.16: a missed day's session, done later on this date
     if (e.irr || e.reg) out[d] = e;
   });
   return out;
@@ -90,7 +94,10 @@ function recHist(s, bi) {
   const b = s.blocks[bi]; if (!b) return;
   const keys = liveIds(b.newIds);
   if (!keys.length && !liveIds(b.reviewIds).length) return;
-  const day = hist[s.date] || (hist[s.date] = {}), k = SECK[bi], e = day[k] || (day[k] = { new: [] });
+  // A missed day's session is filed under that day, with the date it was really done (v6.16).
+  const hd = isDate(s.task) && s.task < s.date ? s.task : s.date;
+  const day = hist[hd] || (hist[hd] = {}), k = SECK[bi], e = day[k] || (day[k] = { new: [] });
+  if (hd !== s.date) day.on = s.date;
   newOf(bi, keys).forEach(([id, ts]) => {
     const f = e.new.find(x => x[0] === id);
     if (f) ts.forEach(t => { if (f[1].indexOf(t) < 0) f[1].push(t); }); else e.new.push([id, ts]);
@@ -157,7 +164,7 @@ function renderToday() {
   const owed = owedDays(t), first = owed[0], forDay = first && first < t ? ` ${dayName(first)}` : "";
   h = tasksHTML(t, owed) + h;
   const go = prog ? '<button class="primary sm" data-today="continue">Continue</button>'
-    : todo.length ? `<button class="primary sm" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">Start${esc(forDay)}</button>`
+    : todo.length && !forDay ? `<button class="primary sm" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">Start</button>`
     : owed.length && (doneB[0] || doneB[1]) ? `<button class="primary sm" data-task>Start${esc(forDay || " today’s task")}</button>`
     : owed.length ? `<button class="primary sm" data-task>Start${esc(forDay)}</button>`
     : doneB[0] || doneB[1] ? '<span class="tick">✓ Done</span>' : "";
@@ -176,7 +183,7 @@ function renderToday() {
   if (days.length) {
     h += `<details class="hist"><summary>History (${plural(days.length, "day")})</summary>` + days.map(d => {
       const e = hist[d], ticks = [0, 1].filter(bi => e[SECK[bi]]).map(bi => "✓ " + SECN[bi]).join("  ");
-      return `<div class="sec isdone"><div class="sechead"><b>${esc(fmtDate(d))}</b><span class="tick">${ticks}</span></div>` +
+      return `<div class="sec isdone"><div class="sechead"><b>${esc(fmtDate(d))}${e.on ? ` <small>done ${esc(fmtDate(e.on))}</small>` : ""}</b><span class="tick">${ticks}</span></div>` +
         [0, 1].filter(bi => e[SECK[bi]]).map(bi => { const l = histList(e[SECK[bi]]); return l.length ? `<p class="vsmall">${SECN[bi]}: ${vlinks(l, bi === 0 ? "; " : ", ")}</p>` : ""; }).join("") + "</div>";
     }).join("") + "</details>";
   }
@@ -200,15 +207,17 @@ $("#scr-today").addEventListener("click", e => {
     })();
     return;
   }
-  // A further task today (catch-up, or today's after a catch-up): a whole session with its own new cards.
-  if (t.closest("[data-task]")) {
+  // A further task today (catch-up, or today's after a catch-up), or a tapped missed day (v6.16): a whole session with its
+  // own new cards. Its cards are graded as real reviews on today's date; the session counts for the day it was done for.
+  const tk = t.closest("[data-task], [data-taskday]");
+  if (tk) {
     closeStaleSession();
     const cur = schedSession(); if (cur && !cur.done) { resumeSched(); return; }
     (async () => {
       if (syncCfg()) { toast("Syncing…"); await Promise.race([syncNow("start"), new Promise(r => setTimeout(r, 8000))]); }
       const again = schedSession(); if (again && !again.done) { resumeSched(); return; }
       const today = todayStr(), extra = Array.isArray(fsched.newLog[today]) || Array.isArray(schedule.newLog[today]);
-      session = buildSession(undefined, extra); session.task = owedDays()[0] || null; saveSession();
+      session = buildSession(undefined, extra); session.task = tk.dataset.taskday || owedDays()[0] || null; saveSession();
       nextPart();
     })();
     return;
@@ -398,6 +407,7 @@ function mergeHist(L, R) {
   const out = cleanHist(L), r = cleanHist(R);
   Object.keys(r).forEach(d => {
     out[d] = out[d] || {};
+    if (r[d].on && !out[d].on) out[d].on = r[d].on;
     ["irr", "reg"].forEach(k => {
       if (!r[d][k]) return;
       const a = out[d][k]; if (!a) { out[d][k] = r[d][k]; return; }
@@ -603,7 +613,6 @@ function wireAi() {
       if (await confirmBox("Clear saved audio?", "<p>This deletes the audio clips kept on this device. They download again as you need them.</p>", "Clear", true)) { await aiDB.clear(); syncAiUI(); toast("Saved audio cleared."); }
     }
   });
-  $("#aiFix").addEventListener("click", aiFix);
 }
 function syncSettingsUI() { syncSettingsUI0(); syncSchedSettings(); refreshSyncUI(); syncAiUI(); }
 function wireSched() {

@@ -377,8 +377,7 @@ dialog legend{font-weight:650;margin-bottom:6px;padding:0}
 .stag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--line);font-size:var(--fs-1);font-weight:600}.stag.persist{background:var(--miss-soft);color:var(--miss)}.lmeta{color:var(--muted);font-size:var(--fs-1);margin-left:auto}
 .grid td.few{color:var(--muted);opacity:.6}.attempts td,.attempts th{padding:2px 8px;font-size:var(--fs-1);text-align:left}
 .rvtag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--miss-soft);color:var(--miss);font-size:var(--fs-1);font-weight:700;vertical-align:middle;white-space:nowrap}
-.aifix{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 134px);z-index:60;white-space:nowrap;min-height:44px;max-width:calc(100% - 20px);padding:0 14px;border-radius:999px;border:1.5px solid var(--navy);background:var(--paper);color:var(--navy);font:inherit;font-size:var(--fs-1);font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.18);cursor:pointer}
-.aifix[hidden]{display:none}
+.vbtn{min-height:44px;margin-left:8px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:var(--fs-1)}
 .aichips{display:flex;flex-wrap:wrap;gap:8px}
 .aichips button{min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--ctl);background:var(--paper);color:var(--ink);font:inherit;cursor:pointer}
 .aichips button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:var(--navy-ink);font-weight:600}
@@ -500,8 +499,6 @@ dialog legend{font-weight:650;margin-bottom:6px;padding:0}
 </dialog>
 
 <input type="file" id="importFile" accept=".json,application/json" hidden>
-
-<button id="aiFix" class="aifix" hidden>Sounded wrong? Try another voice</button>
 <script>
   // Catch errors inside verbs.js so the app can say what went wrong.
   window.__verbsErrors = [];

@@ -68,9 +68,9 @@ test("daily tasks: missed days stay owed, oldest first; a second task today is a
   try {
     const I = app.internals, d = app.window.document;
     assert.deepEqual(plain(I.owedDays()), [d2, d1, t0]);
-    assert.match(d.querySelector(".tasksline").textContent, /3 tasks to do, oldest first/);
+    assert.match(d.querySelector(".tasksline").textContent, /3 tasks to do: .*Tap a ✕ day/);
     assert.equal(d.querySelectorAll(".dstrip .d-missed").length, 2);
-    d.querySelector('[data-sec^="start:"]').click(); await sleep(50);
+    d.querySelector("[data-task]").click(); await sleep(50);   // v6.16: with a missed day owed, Start is the catch-up button
     assert.equal(app.verbes.session.task, d2, "the first session is the oldest task");
     I.enterPart("done");
     assert.deepEqual(plain(I.owedDays()), [d1, t0], "done, and the next one is owed");
