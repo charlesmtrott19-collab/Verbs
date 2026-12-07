@@ -80,12 +80,13 @@ test("the voice button writes the current voice off for that card's line, and th
     const line = I.speakText(it), b = d.querySelector("#card .vbtn");
     assert.ok(b, "a voice button by the card's Play button");
     const was = it.aiVoice;
-    assert.match(b.textContent, new RegExp(was));
+    assert.match(b.getAttribute("aria-label"), new RegExp(was), "CURRENT (Phase 4 changes): the voice is named in the label; the button reads Other voice");
+    assert.match(b.textContent, /Other voice/);
     b.click();
     assert.notEqual(it.aiVoice, was, "another voice now");
     assert.ok(!plain(I.voicesFor("fr", line)).includes(was), "the old voice is written off for this line");
     assert.equal(plain(I.voicesFor("fr", line)).length, 2);
-    assert.match(d.querySelector("#card .vbtn").textContent, new RegExp(it.aiVoice));
+    assert.match(d.querySelector("#card .vbtn").getAttribute("aria-label"), new RegExp(it.aiVoice));
     ls = app.storage();
     await sleep(30);
   } finally { app.close(); }

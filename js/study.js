@@ -104,6 +104,7 @@ function renderStudy(animate) {
   const it = curItem(); if (!it) return;
   const s = session;
   $("#studyBack").setAttribute("aria-label", s.mode === "sched" ? "Close and save, back to Today" : "Back to Library");
+  $("#studyBack").innerHTML = s.mode === "sched" ? ICON.close : ICON.back;
   if (s.mode === "sched") renderSchedTop();
   else {
     $("#sTitle").textContent = "Practice: " + s.title;
@@ -136,22 +137,23 @@ function sayArg(el) {
 function fullLink(v) { return `<p><button class="linkbtn" data-full="${esc(v.id)}">Show full verb</button></p>`; }
 // Listening cards: audio only, no text until the answer is shown.
 function listenFront(speakLine) {
-  return `<div class="cplay big">${playBtn(speakLine, "Play again")}</div><p class="cask">Listen and say what it means, then show the answer.</p>`;
+  return `<div class="cplay big">${playBtn(speakLine, "Play again", "it again")}</div><p class="cask">Say what you heard, and what it means.</p>`;
 }
 function subsHTML(r, noEn) {
   return '<div class="subs">' + r.subs.map(x => `<div class="sub"><div class="sline"><span class="sfr" lang="fr">${esc(x.fr)}</span>${playBtn(x.speak, "", x.fr)}</div>` +
     `<div class="cphon">${esc(x.phon)}</div>` + (x.en && !noEn ? `<div class="cen">${escL(x.en)}</div>` : "") + "</div>").join("") + "</div>";
 }
+// v6.18: the front names the task only (never the verb or tense); the answer names the tense or type.
+const modeChip = it => `<span class="mode">${it.mode === "listen" ? ICON.listen + "Listen" : it.dir === "fr-en" ? ICON.read + "What does it mean?" : ICON.speak + "Say it in French"}</span>`;
 const tags = it => (it.pat ? `<span class="tag">-${esc(BY_ID[it.pat].group)} pattern</span>` : "") + (it.retry ? '<span class="tag retry">retry</span>' : "");
 // A form card. The front shows only the prompt (no infinitive, tense or other hint); the answer shows everything.
 function formHTML(it, v) {
   const r = formRow(it), T = TENSES[it.tense], listen = it.mode === "listen";
-  const label = it.revealed ? esc(T.name) + (listen ? ", listening" : "") : listen ? "Listening" : it.dir === "fr-en" ? "Translate" : "Speaking";
-  let h = `<div class="ctop"><span>${label}</span>${tags(it)}</div>`;
+  let h = `<div class="ctop">${it.revealed ? `<span class="mode">${esc(T.name)}${listen ? ", listening" : ""}</span>` : modeChip(it)}${tags(it)}</div>`;
   if (!it.revealed) {
     if (listen) h += listenFront(r.speak);
-    else if (it.dir === "fr-en") h += r.subs ? subsHTML(r, true) + '<p class="cask">What does it mean? Then show the answer.</p>' : `<div class="cbig fr" lang="fr">${esc(r.fr)}</div>${phonBlock(r.phon)}<div class="cplay">${playBtn(r.speak, "Play")}</div><p class="cask">What does it mean? Then show the answer.</p>`;
-    else h += `<div class="cbig en">${escL(r.en || v.english)}</div><p class="cask">Say just this one form in French, then show the answer.</p>`;
+    else if (it.dir === "fr-en") h += r.subs ? subsHTML(r, true) + '<p class="cask">Say what it means.</p>' : `<div class="cbig fr" lang="fr">${esc(r.fr)}</div>${phonBlock(r.phon)}<div class="cplay">${playBtn(r.speak, "Play")}</div><p class="cask">Say what it means.</p>`;
+    else h += `<div class="cbig en">${escL(r.en || v.english)}</div><p class="cask">Say just this form in French, out loud.</p>`;
   } else {
     if (r.subs) h += subsHTML(r); else h += `<div class="cbig fr" lang="fr">${esc(r.fr)}</div>${phonBlock(r.phon)}<div class="cen">${escL(r.en || v.english)}</div><div class="cplay">${playBtn(r.speak, "Play")}</div>`;
     // Every form card's answer shows the whole tense, with English and Play all, the asked person highlighted (v6.11).
@@ -175,20 +177,20 @@ function tableHTML(rows, o) {
 // Expression card (D7): English → the French expression, or audio → meaning. The verb is named only on the answer.
 function exprHTML(it, v) {
   const x = v.expressions[it.xi] || v.expressions[0], listen = it.mode === "listen";
-  let h = `<div class="ctop"><span>Expression${it.revealed ? ` · <span lang="fr">${esc(v.french)}</span>` : ""}${listen ? ", listening" : ""}</span>${tags(it)}</div>`;
+  let h = `<div class="ctop">${it.revealed ? `<span class="mode">Expression · <span lang="fr">${esc(v.french)}</span>${listen ? ", listening" : ""}</span>` : modeChip(it)}${tags(it)}</div>`;
   if (!it.revealed) {
     if (listen) h += listenFront(x.fr);
-    else if (it.dir === "fr-en") h += `<div class="cbig fr" lang="fr">${esc(x.fr)}</div>${phonBlock(x.phon)}<div class="cplay">${playBtn(x.fr, "Play")}</div><p class="cask">What does it mean? Then show the answer.</p>`;
-    else h += `<div class="cbig en">${esc(x.en)}</div><p class="cask">Say it in French, then show the answer.</p>`;
+    else if (it.dir === "fr-en") h += `<div class="cbig fr" lang="fr">${esc(x.fr)}</div>${phonBlock(x.phon)}<div class="cplay">${playBtn(x.fr, "Play")}</div><p class="cask">Say what it means.</p>`;
+    else h += `<div class="cbig en">${esc(x.en)}</div><p class="cask">Say it in French, out loud.</p>`;
   } else h += `<div class="cbig fr" lang="fr">${esc(x.fr)}</div>${phonBlock(x.phon)}<div class="cen">${esc(x.en)}</div><div class="cplay">${playBtn(x.fr, "Play")}</div>` + fullLink(v);
   return h;
 }
 function mainHTML(it, v) {
-  let h = `<div class="ctop"><span>${esc(typeName(v))}</span>${tags(it)}</div>`;
+  let h = `<div class="ctop">${it.revealed ? `<span class="mode">${esc(typeName(v))}</span>` : modeChip(it)}${tags(it)}</div>`;
   if (!it.revealed) {
     if (it.mode === "listen") h += listenFront(v.french);
-    else if (it.dir === "fr-en") h += `<div class="cbig fr" lang="fr">${esc(v.french)}</div>${phonBlock(v.phonetic)}<div class="cplay">${playBtn(v.french, "Play")}</div><p class="cask">What does it mean? Then show the answer.</p>`;
-    else h += `<div class="cbig en">${esc(v.english)}</div><p class="cask">Say it in French, then show the answer.</p>`;
+    else if (it.dir === "fr-en") h += `<div class="cbig fr" lang="fr">${esc(v.french)}</div>${phonBlock(v.phonetic)}<div class="cplay">${playBtn(v.french, "Play")}</div><p class="cask">Say what it means.</p>`;
+    else h += `<div class="cbig en">${esc(v.english)}</div><p class="cask">Say it in French, out loud.</p>`;
   } else {
     h += `<div class="cbig fr" lang="fr">${esc(v.french)}</div>${phonBlock(v.phonetic)}<div class="cen">${esc(v.english)}</div><div class="cplay">${playBtn(v.french, "Play")}</div>`;
     if (v.auxiliary === "être") h += '<p class="cnote">Takes être in the passé composé.</p>';
@@ -200,10 +202,10 @@ function mainHTML(it, v) {
 function renderCard(animate) {
   const it = curItem(); if (!it) return;
   const v = BY_ID[it.verbId], card = $("#card");
-  card.className = "card" + (animate && animOn() ? " enter" : "");
+  card.className = "card" + (it.revealed ? "" : " front") + (animate && animOn() ? " enter" : "");
   card.style.transform = ""; card.style.opacity = "";
   if (animate) shownAt = performance.now();
-  if (it.kind === "form" && !formRow(it)) { card.innerHTML = '<p class="cask">This card no longer matches your verb data. Press Good to skip it.</p>'; return; }
+  if (it.kind === "form" && !formRow(it)) { card.innerHTML = '<p class="cask">This card no longer matches your verb data. Press Got it to skip it.</p>'; return; }
   card.innerHTML = (it.kind === "main" ? (Number.isInteger(it.xi) ? exprHTML(it, v) : mainHTML(it, v)) : formHTML(it, v)) +
     (it.retry && !it.revealed ? '<p class="cnote">Retry: reread the full verb first if you need to.</p>' + fullLink(v) : "");
   const cp = card.querySelector(".cplay, .subs");   // v6.16: the voice button sits by the card's Play button (il/ils: under the forms)
@@ -212,8 +214,8 @@ function renderCard(animate) {
 function renderActions() {
   const it = curItem(); if (!it) return;
   $("#actions").innerHTML = !it.revealed ? '<button class="act reveal" data-act="flip">Show answer<kbd>Space</kbd></button>'
-    : '<button class="act miss" data-act="dont">Again<kbd>1</kbd></button>' + (session.mode === "sched" ? '<button class="act hard" data-act="hard">Hard<kbd>2</kbd></button>' : "") +
-      '<button class="act know" data-act="know">Good<kbd>3</kbd></button>';
+    : '<button class="act miss" data-act="dont">Missed it<kbd>1</kbd></button>' + (session.mode === "sched" ? '<button class="act hard" data-act="hard">Hard<kbd>2</kbd></button>' : "") +
+      '<button class="act know" data-act="know">Got it<kbd>3</kbd></button>';
 }
 
 /* ---------- study events ---------- */
@@ -233,7 +235,6 @@ $("#actions").addEventListener("click", e => {
   const a = b.dataset.act;
   if (a === "know") grade(true); else if (a === "dont") grade(false); else if (a === "hard") grade(true, "hard"); else onFlip();
 });
-$("#studyBack").innerHTML = ICON.back;
 $("#undoBtn").innerHTML = ICON.undo;
 $("#studyBack").addEventListener("click", () => navigate(homeOf()));
 $("#undoBtn").addEventListener("click", e => { e.currentTarget.blur(); undo(); });

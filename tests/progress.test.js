@@ -41,7 +41,7 @@ test("the Library row shows each verb's status, and the header how many verbs ar
   const rows = new Map(I.libList().map(x => [x.v.id, x.st.label]));
   vs.forEach(v => assert.equal(rows.get(v.id), I.verbStatus(v).label, v.id));
   I.navigate("library");
-  assert.match(app.window.document.querySelector("#libLede").textContent, /^10 of 267 verbs done \(4%\)\./);
+  assert.match(app.window.document.querySelector("#libLede").textContent, /^10 of 267 verbs learnt4%\./, "CURRENT (Phase 4 changes)");
 }));
 
 test("Library practice runs a verb's cards and never changes the schedule or the log", () => withApp(async (app, I) => {

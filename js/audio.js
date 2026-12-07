@@ -328,7 +328,7 @@ function cardVoices(it) {
 }
 function voiceBtn(it) {
   const c = cardVoices(it);
-  return c ? `<button class="vbtn" data-voice aria-label="Voice ${esc(c.cur)}. Not good? Try another voice" title="Not good? Try another voice">↻ ${esc(c.cur)}</button>` : "";
+  return c ? `<button class="vbtn" data-voice aria-label="Voice: ${esc(c.cur)}. Sounds wrong? Try another voice" title="Voice: ${esc(c.cur)}. Sounds wrong? Try another voice">${ICON.voice}Other voice</button>` : "";
 }
 // Writes the current voice off for this card's line (kept on this device), drops its saved copy, and plays the line in another voice. Cards still rotate through the voices that are left.
 function changeVoice(it) {

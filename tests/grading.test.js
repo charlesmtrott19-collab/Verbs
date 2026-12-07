@@ -58,7 +58,7 @@ test("CURRENT (Phase 8 changes) Hard (key 2): reveals first, then grades Hard; t
   const it = cur(), k = unitKey(it), idx = S().idx;
   key("2");
   assert.equal(it.revealed, true); assert.equal(S().idx, idx, "first press only shows the answer");
-  assert.deepEqual([...d.querySelectorAll("#actions .act")].map(b => b.textContent.replace(/\d$/, "")), ["Again", "Hard", "Good"], "4C labels and order");
+  assert.deepEqual([...d.querySelectorAll("#actions .act")].map(b => b.textContent.replace(/\d$/, "")), ["Missed it", "Hard", "Got it"], "CURRENT (Phase 4 changes): v6.18 labels and order");
   key("2");
   assert.equal(S().idx, idx + 1, "second press grades");
   const e = V().formsched.forms[k];

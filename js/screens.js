@@ -20,15 +20,18 @@ function libList() {
 function renderLibList() {
   const list = libList();
   $("#libCount").textContent = `${plural(list.length, "verb")} shown.`;
-  $("#libList").innerHTML = list.length ? list.map(x => libRowHTML(x.v, x.st)).join("") : '<p class="empty">No verbs match.</p>';
+  $("#libList").innerHTML = list.length ? list.map(x => libRowHTML(x.v, x.st)).join("")
+    : `<div class="empty"><b>No verbs match${libF.q ? ` “${esc(libF.q)}”` : " this filter"}</b><p>Try the English word, another spelling or All.</p><button class="ghost" data-clearsearch>Clear search</button></div>`;
 }
+function setLibType(v) { libF.type = v; $$("#libTypes [data-type]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.type === v))); }
 // How far through the verb bank you are: verbs whose every card has been introduced.
 function bankText() {
   const n = VERBS_OK.length, done = VERBS_OK.filter(v => introduced(curState(), v)).length;
-  return `${done} of ${plural(n, "verb")} done (${n ? Math.round(done / n * 100) : 0}%).`;
+  const pc = n ? Math.round(done / n * 100) : 0;
+  return `<b>${done} of ${plural(n, "verb")} learnt</b><span class="bar" aria-hidden="true"><i style="width:${pc}%"></i></span><span class="lsub">${pc}%. A verb counts once all its cards have been introduced. Tap a verb for its tables.</span>`;
 }
 function renderLibrary() {
-  $("#libLede").textContent = VERBS_OK.length ? bankText() + " Tap a verb for its tables." : "No verbs are loaded yet. Add them to verbs.js.";
+  $("#libLede").innerHTML = VERBS_OK.length ? bankText() : "No verbs are loaded yet. Add them to verbs.js.";
   $("#problems").innerHTML = PROBLEMS.length ? `<details class="problems" open><summary>${plural(PROBLEMS.length, "problem")} in verbs.js. These parts were skipped; everything else loaded.</summary><ul>${PROBLEMS.map(p => `<li><b>${esc(p.where)}</b>: ${esc(p.errs.join("; "))}.</li>`).join("")}</ul></details>` : "";
   const it = curItem();
   $("#resume").innerHTML = it ? `<div class="resume"><p>${session.mode === "sched" ? "Session" : `Practice: <b>${esc(session.title)}</b>,`} card ${session.idx + 1} of ${session.queue.length}.</p><button class="primary sm" data-resume>Back to your ${session.mode === "sched" ? "session" : "card"}</button></div>` : "";
@@ -36,10 +39,12 @@ function renderLibrary() {
   loadLog().then(() => { if (currentScreen === "library") renderLibList(); });
 }
 $("#libSearch").addEventListener("input", e => { libF.q = e.target.value; renderLibList(); });
-$("#libType").addEventListener("change", e => { libF.type = e.target.value; renderLibList(); });
+
 $("#scr-library").addEventListener("click", e => {
   const t = e.target;
   const pv = t.closest("[data-practise-verb]"); if (pv) { startPractice(BY_ID[pv.dataset.practiseVerb]); return; }
+  const ty = t.closest("[data-type]"); if (ty) { setLibType(ty.dataset.type); renderLibList(); return; }
+  if (t.closest("[data-clearsearch]")) { libF.q = ""; $("#libSearch").value = ""; setLibType("all"); renderLibList(); return; }
   const say = t.closest("[data-say]"); if (say) { speak(sayArg(say), say); return; }
   const tg = t.closest("[data-libtoggle]"); if (tg) { toggleVerbIn($("#libList"), libOpen, "lb", tg.dataset.libtoggle, undefined); return; }
   const g = t.closest("[data-guide]"); if (g) { navigate("guide", { tense: g.dataset.guide }); return; }
@@ -64,10 +69,11 @@ function verbDetailHTML(v) {
   const regular = v.type === "regular", fam = familyText(v);
   let h = `<div class="vhead"><div><div class="vfr" lang="fr">${esc(v.french)}</div><div class="vph">${esc(v.phonetic)}</div><div class="ven">${esc(v.english)}</div>` +
     `<p class="vmeta">${esc(typeName(v))}, importance ${esc(v.rank)}${v.auxiliary === "être" ? ", takes être in the passé composé" : ""}${v.impersonal ? ", used only with il (impersonal)" : ""}${fam ? ". " + esc(fam) : ""}</p></div>${playBtn(v.french, "Play")}</div>` +
-    `<div class="vbtns"><button class="ghost sm" data-practise-verb="${esc(v.id)}">Practise this verb</button></div>` + expressionsHTML(v);
+    `<div class="vbtns"><button class="primary sm" data-practise-verb="${esc(v.id)}">Practise <span lang="fr">${esc(v.french)}</span></button><p class="shelp">Practice doesn’t change your daily schedule.</p></div>` +
+    `<nav class="tjump" aria-label="Tenses">${TENSE_KEYS.map(t => `<button data-jump="${esc(t)}" lang="fr">${esc(TENSES[t].name)}</button>`).join("")}</nav>` + expressionsHTML(v);
   TENSE_KEYS.forEach(t => {
     const tab = v.tables[t];
-    h += `<div class="ltense"><div class="lthead"><h3>${esc(TENSES[t].name)}</h3><span class="gloss">${esc(GLOSS[t] || "")}</span><button class="linkbtn sm" data-guide="${esc(t)}">How it works</button>${playAllBtn(tab.rows, "Play all")}</div>` +
+    h += `<div class="ltense" data-t="${esc(t)}"><div class="lthead"><h3>${esc(TENSES[t].name)}</h3><span class="gloss">${esc(GLOSS[t] || "")}</span><button class="linkbtn sm" data-guide="${esc(t)}">How it works</button>${playAllBtn(tab.rows, "Play all")}</div>` +
       (regular && tab.rule ? `<p class="rule">${esc(tab.rule)}</p>` : "") +
       tableHTML(tab.rows, { en: true, phon: true, hl: regular && tab.source === "rules" }) + "</div>";
   });
@@ -126,14 +132,14 @@ function segRow(key, label, opts, help) {
 function buildSettings() {
   $("#settingsBody").innerHTML =
     schedSettingsHTML() + `<section class="sgroup"><h2>Audio</h2>` +
-    switchRow("autoplay", "Auto-play audio", "Plays the French automatically: on the front when French is shown first, otherwise when the card flips.") +
+    switchRow("autoplay", "Play French automatically", "Plays the French automatically: on the front when French is shown first, otherwise when the card flips.") +
     switchRow("aiVoices", "Use recorded voices", "Lines that aren’t recorded use the browser’s French voice.") +
     `<p class="shelp" id="aiStatus" role="status"></p><div class="btnrow"><button class="ghost sm" id="aiCacheClear">Clear saved audio</button></div></section>` +
     `<section class="sgroup"><h2>Your data</h2>` +
     switchRow("autoBackup", "Weekly backup to Downloads", "When you finish a session and your last backup is 7 or more days old, the app downloads a backup file.") + `<p class="shelp" id="backupInfo"></p>` +
     `<div class="btnrow wrap" style="margin-top:10px"><button class="primary sm" id="exportBtn">Export progress and settings</button><button class="ghost sm" id="importBtn">Import from a file</button></div>` +
-    `<h3 class="sh3">Copies kept in this browser</h3><div id="bundleList"></div>` +
-    `<h3 class="sh3">Reset</h3><div class="btnrow wrap"><button class="ghost sm" data-reset="progress">Reset progress</button><button class="ghost sm" data-reset="settings">Reset settings</button><button class="danger sm" data-reset="all">Reset everything</button></div>` +
+    `<details class="sfold"><summary>Restore or reset</summary><h3 class="sh3">Copies kept in this browser</h3><div id="bundleList"></div>` +
+    `<h3 class="sh3">Reset</h3><div class="btnrow wrap"><button class="ghost sm" data-reset="progress">Reset progress</button><button class="ghost sm" data-reset="settings">Reset settings</button><button class="danger sm" data-reset="all">Reset everything</button></div></details>` +
     `</section>` + syncHTML() + `<section class="sgroup"><h2>About</h2><p class="shelp" id="aboutText"></p></section>`;
 }
 function syncSettingsUI() {

@@ -34,15 +34,13 @@ function tasksHTML(t, owed) {
   const strip = [];
   for (let i = 6; i >= 0; i--) {
     const d = addDays(t, -i), st = d < days.start ? "pre" : days.done[d] ? "done" : d === t ? "today" : "missed";
-    const inner = `<span>${esc(parseD(d).toLocaleDateString(undefined, { weekday: "short" }))}</span><b aria-hidden="true">${{ pre: "", done: "✓", today: "•", missed: "✕" }[st]}</b><small>${parseD(d).getDate()}</small><span class="sr">${esc(fmtDate(d))}: ${{ pre: "before daily tasks", done: "done", today: "today", missed: "missed, tap to do it now" }[st]}</span>`;
+    const inner = `<b aria-hidden="true">${{ pre: parseD(d).getDate(), done: "✓", today: parseD(d).getDate(), missed: "✕" }[st]}</b><span aria-hidden="true">${esc(parseD(d).toLocaleDateString(undefined, { weekday: "short" }))}</span><span class="sr">${esc(fmtDate(d))}: ${{ pre: "before daily tasks", done: "done", today: "today", missed: "missed, tap to do it now" }[st]}</span>`;
     // v6.16: a missed day is a button that starts that day's session.
     strip.push(st === "missed" ? `<button class="dday d-missed" data-taskday="${d}">${inner}</button>` : `<div class="dday d-${st}">${inner}</div>`);
   }
   const late = owed.filter(d => d < t);
-  const line = !owed.length ? "All tasks done. Next task tomorrow."
-    : late.length ? `${plural(owed.length, "task")} to do: ${owed.map(d => (d === t ? "today" : dayName(d))).join(", ")}. Tap a ✕ day to do its session.`
-    : "Today’s task: one session.";
-  return `<section class="tasks"><div class="dstrip" aria-label="The last 7 days">${strip.join("")}</div><p class="tasksline${late.length ? " owed" : ""}">${esc(line)}</p></section>`;
+  return `<div class="tasks"><div class="dstrip" role="group" aria-label="The last 7 days">${strip.join("")}</div>` +
+    (late.length ? `<p class="tasksline owed"><b>${plural(late.length, "missed day")}.</b> Tap a ✕ to do that day’s session.</p>` : "") + "</div>";
 }
 /* ---------- Today screen ---------- */
 function learnStepHTML(s) {
@@ -103,21 +101,21 @@ function recHist(s, bi) {
   saveHist();
 }
 function recordHist(s) { if (s.histDone) return; s.histDone = true; if (s.only === undefined) { recHist(s, 0); recHist(s, 1); } else recHist(s, s.only); }
-function vlinks(list, sep) {
-  return list.map(([id, ts]) => `<button class="linkbtn" data-vlink="${esc(id)}" lang="fr">${esc(BY_ID[id].french)}</button>` + (ts.length ? ` (${ts.map(tenseWord).join(", ")})` : "")).join(sep);
+function vlinks(list) {
+  return `<div class="chips">${list.map(([id, ts]) => `<span class="chip"><button class="linkbtn" data-vlink="${esc(id)}" lang="fr">${esc(BY_ID[id].french)}</button>${ts.length ? ` <small>${esc(ts.map(tenseWord).join(", "))}</small>` : ""}</span>`).join("")}</div>`;
 }
 function secRow(bi, o) {
-  const sep = bi === 0 ? "; " : ", ";
-  let nw = o.list.length ? "New: " + vlinks(o.list, sep) : (!o.done && !o.reviews ? "Nothing due" : "");
   const meta = [];
   if (bi === 0 && o.n) meta.push(plural(o.n, "new form"));
+  if (bi === 1 && o.list.length) meta.push(plural(o.list.length, "new verb"));
   if (o.reviews) meta.push(plural(o.reviews, "review"));
   if (o.min) meta.push("about " + o.min + " min");
+  if (!meta.length && !o.done) meta.push("Nothing due");
   const btn = o.done ? '<span class="tick">✓ Done</span>'
     : o.state === "start" ? `<button class="primary sm" data-sec="start:${bi}">Start</button>`
     : o.state === "continue" ? '<button class="primary sm" data-today="continue">Continue</button>'
     : o.state === "extra" ? `<button class="ghost sm" data-sec="extra:${bi}">Do now</button>` : "";
-  return `<div class="sec${o.done ? " isdone" : ""}"><div class="sechead"><b>${SECN[bi]}</b>${btn}</div><p class="vsmall">${nw}${nw && meta.length ? " · " : ""}${meta.join(" · ")}</p></div>`;
+  return `<div class="sec${o.done ? " isdone" : ""}"><div class="sechead"><b>${SECN[bi]} verbs</b>${btn}</div>${meta.length ? `<p class="vsmall">${meta.join(" · ")}</p>` : ""}${o.list.length ? vlinks(o.list) : ""}</div>`;
 }
 // A session left unfinished on an earlier day closes when Today next opens: finished cards are already saved, and the
 // rest are simply still due.
@@ -141,7 +139,7 @@ function renderToday() {
   if (!VERBS_OK.length) { body.innerHTML = '<p class="todayline">No verbs are loaded yet.</p><p class="lede">Add verbs to verbs.js.</p>'; return; }
   const C = avgCosts(), p = plan(t, curState(), C), sim = simulate(10, 1, C, t, false).rows;
   let h = p.held && !prog ? `<div class="notice"><p>${plural(p.held, "review")} will wait for another day: at most ${REVIEW_CAP} a day, the cards most at risk first. New cards pause until you’re caught up.</p></div>` : "";
-  { const ds = daysSince(lsGet(KEYS.lastbackup)); if (ds >= 8) h += `<div class="notice"><p>Last backup: ${ds === 999 ? "never" : ds + " days ago"}.</p><button class="primary sm" data-today="backup">Save backup now</button></div>`; }
+  { const ds = daysSince(lsGet(KEYS.lastbackup)); if (ds >= 8) h += `<div class="notice warn"><p>Last backup: ${ds === 999 ? "never" : ds + " days ago"}.</p><button class="primary sm" data-today="backup">Save backup now</button></div>`; }
   // One session for the day. Each block shows what it holds; one button starts or continues the whole session.
   const doneB = [0, 1].map(bi => !!(hist[t] && hist[t][SECK[bi]]));
   const rows = [0, 1].map(bi => {
@@ -157,31 +155,33 @@ function renderToday() {
   const todo = [0, 1].filter(bi => !doneB[bi] && (p.blocks[bi].reviews.length + p.blocks[bi].newIds.filter(unitValid).length > 0));
   // Daily tasks: the button always starts the oldest task still owed. Once today's session has run, a further task
   // is a catch-up session with its own new cards.
-  const owed = owedDays(t), first = owed[0], forDay = first && first < t ? ` ${dayName(first)}` : "";
-  h = tasksHTML(t, owed) + h;
-  const go = prog ? '<button class="primary sm" data-today="continue">Continue</button>'
-    : todo.length && !forDay ? `<button class="primary sm" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">Start</button>`
-    : owed.length && (doneB[0] || doneB[1]) ? `<button class="primary sm" data-task>Start${esc(forDay || " today’s task")}</button>`
-    : owed.length ? `<button class="primary sm" data-task>Start${esc(forDay)}</button>`
-    : doneB[0] || doneB[1] ? '<span class="tick">✓ Done</span>' : "";
+  const owed = owedDays(t), first = owed[0], late = first && first < t;
+  // v6.18 hero: one card with the week, the missed-day note and one big button. First run explains the method instead.
+  const forDay = late ? `Start ${dayDiff(first, t) < 7 ? parseD(first).toLocaleDateString(undefined, { weekday: "long" }) : dayName(first)}’s session` : "";
+  const firstRun = !prog && !late && !Object.keys(hist).length && !Object.keys(days.done).length, allDone = !prog && !todo.length && !owed.length;
+  const go = prog ? '<button class="primary big" data-today="continue">Continue the session</button>'
+    : todo.length && !forDay ? `<button class="primary big" data-sec="start:${todo.length === 2 ? "all" : todo[0]}">${firstRun ? "Start your first session" : "Start today’s session"}</button>`
+    : owed.length ? `<button class="primary big" data-task>${esc(forDay || "Start today’s session")}</button>` : "";
   const totalMin = prog ? plannedMin(s) : Math.round(todo.reduce((a, bi) => a + p.blocks[bi].sec, 0) / 60);
-  h += `<section class="day"><h2 class="dayh">${esc(fmtDate(t))} <small>Today</small></h2>` +
-    `<div class="sec todaygo"><div class="sechead"><b>${prog ? "Session in progress" : "Today’s session"}${totalMin ? ` <small>about ${totalMin} min</small>` : ""}</b>${go}</div>` +
-    // 4E empty state: nothing left today.
-    (!prog && !todo.length && !owed.length ? `<div class="alldone"><p class="todayline">All done for today. Next reviews: ${sim[1] ? sim[1].reviews : 0} tomorrow.</p><button class="linkbtn" data-tab="library">Practise a verb</button></div>` : "") +
-    `</div>${rows.join("")}</section>`;
+  h += `<section class="hero todaygo${allDone ? " alldone" : ""}"><h2>${prog ? "Session in progress" : allDone ? "All done for today" : firstRun ? "Learn French verbs out loud, about 30 minutes a day" : "Today’s session"}</h2>` +
+    (allDone ? `<p class="sub">${plural(sim[1] ? sim[1].reviews : 0, "review")} due tomorrow.</p>` : totalMin ? `<p class="sub">About ${totalMin} min${prog ? " in all" : ""}</p>` : "") +
+    (firstRun ? '<ol class="steps"><li><span>Each day the app picks your cards: new verbs, then the ones you’re about to forget.</span></li><li><span>Read or listen, then <b>say the answer out loud</b>.</span></li><li><span>Show the answer and mark how it went. Cards you miss come back sooner.</span></li></ol>' : tasksHTML(t, owed)) +
+    go + (allDone ? '<button class="ghost wide" data-tab="library">Practise a verb in the Library</button>' : "") + "</section>" +
+    `<h2 class="sect">${allDone ? "Done today" : "In today’s session"}</h2><div class="list">${rows.join("")}</div>`;
   const extraOK = [0, 1].map(bi => !prog && hist[t] && hist[t][SECK[bi]] && selectNew(bi, t, curState(), C, 0).ids.length > 0);
+  h += `<details class="fold"><summary>Coming up <small>next ${plural(sim.length - 1, "day")}</small></summary>`;
   sim.slice(1).forEach((r, i) => {
-    h += `<section class="day"><h2 class="dayh">${esc(fmtDate(r.date))}${i === 0 ? " <small>Tomorrow</small>" : ""}</h2>` +
-      [0, 1].map(bi => secRow(bi, { list: newOf(bi, bi === 0 ? r.pa : r.pb), n: r.pa.length, reviews: 0, min: 0, state: i === 0 && extraOK[bi] ? "extra" : "" })).join("") + "</section>";
+    h += `<section class="day"><h3 class="dayh">${esc(fmtDate(r.date))}${i === 0 ? " <small>Tomorrow</small>" : ""}</h3><div class="list">` +
+      [0, 1].map(bi => secRow(bi, { list: newOf(bi, bi === 0 ? r.pa : r.pb), n: r.pa.length, reviews: 0, min: 0, state: i === 0 && extraOK[bi] ? "extra" : "" })).join("") + "</div></section>";
   });
-  const days = Object.keys(hist).filter(isDate).sort().reverse();
-  if (days.length) {
-    h += `<details class="hist"><summary>History (${plural(days.length, "day")})</summary>` + days.map(d => {
+  h += "</details>";
+  const hdays = Object.keys(hist).filter(isDate).sort().reverse();
+  if (hdays.length) {
+    h += `<details class="fold hist"><summary>History <small>${plural(hdays.length, "day")}</small></summary><div class="list">` + hdays.map(d => {
       const e = hist[d], ticks = [0, 1].filter(bi => e[SECK[bi]]).map(bi => "✓ " + SECN[bi]).join("  ");
       return `<div class="sec isdone"><div class="sechead"><b>${esc(fmtDate(d))}${e.on ? ` <small>done ${esc(fmtDate(e.on))}</small>` : ""}</b><span class="tick">${ticks}</span></div>` +
-        [0, 1].filter(bi => e[SECK[bi]]).map(bi => { const l = histList(e[SECK[bi]]); return l.length ? `<p class="vsmall">${SECN[bi]}: ${vlinks(l, bi === 0 ? "; " : ", ")}</p>` : ""; }).join("") + "</div>";
-    }).join("") + "</details>";
+        [0, 1].filter(bi => e[SECK[bi]]).map(bi => { const l = histList(e[SECK[bi]]); return l.length ? `<p class="vsmall">${SECN[bi]}</p>${vlinks(l)}` : ""; }).join("") + "</div>";
+    }).join("") + "</div></details>";
   }
   body.innerHTML = h;
 }
@@ -451,10 +451,10 @@ function wireSync() {
 /* ---------- schedule settings ---------- */
 function schedSettingsHTML() {
   const nums = (a, f) => a.map(n => [String(n), f ? f(n) : String(n)]);
-  return `<section class="sgroup"><h2>Daily schedule</h2>` +
-    segRow("budget", "Daily time", nums([20, 25, 30, 35, 40, 45], n => n + " min"), "One session a day, within about this time. Reviews come first (at most 120 a day, the cards most at risk first); new cards fill the time that is left.") +
-    segRow("maxNewForms", "Most new irregular forms per day", nums([10, 15, 20, 25, 30]), "Introduced verb by verb in rank order: the infinitive, then présent (je to ils), then the other tenses.") +
-    segRow("maxNew", "Most new regular verbs per day", nums([2, 4, 6, 8, 10, 12])) +
+  return `<section class="sgroup"><h2>Daily session</h2>` +
+    segRow("budget", "Minutes per day", nums([20, 25, 30, 35, 40, 45]), "One session a day, within about this time. Reviews come first (at most 120 a day, the cards most at risk first); new cards fill the time that is left.") +
+    segRow("maxNewForms", "New irregular forms per day, at most", nums([10, 15, 20, 25, 30]), "Introduced verb by verb in rank order: the infinitive, then présent (je to ils), then the other tenses.") +
+    segRow("maxNew", "New regular verbs per day, at most", nums([2, 4, 6, 8, 10, 12])) +
     switchRow("secondPass", "Second pass", "At the end of each block, one more go at today’s new cards (as listening) and at every card you missed or marked Hard. It never changes when a card is next due.") +
     `</section>`;
 }
@@ -486,7 +486,7 @@ function route(st) {
   // A verb link ("learn") opens that verb's page in the Library, with the search cleared.
   if (name === "learn") {
     name = "library";
-    if (st.verb && BY_ID[st.verb]) { libF.q = ""; libF.type = "all"; $("#libSearch").value = ""; $("#libType").value = "all"; libOpen.add(st.verb); }
+    if (st.verb && BY_ID[st.verb]) { libF.q = ""; setLibType("all"); $("#libSearch").value = ""; libOpen.add(st.verb); }
   }
   if (name === "study" && !curItem()) name = session && session.mode === "sched" ? "today" : "library";
   if (name === "today") renderToday();
@@ -506,6 +506,8 @@ function route(st) {
 window.addEventListener("popstate", e => route(e.state || { screen: "library" }));
 document.addEventListener("click", e => { const b = e.target.closest(".tabs [data-tab], .subnav [data-tab], .pagehead [data-tab], .alldone [data-tab]"); if (b && b.dataset.tab !== currentScreen) navigate(b.dataset.tab); });
 document.addEventListener("click", e => {
+  const j = e.target.closest("[data-jump]"), sec = j && j.closest(".lbody, body").querySelector(`.ltense[data-t="${j.dataset.jump}"]`);
+  if (sec) { sec.scrollIntoView({ block: "start", behavior: animOn() ? "smooth" : "auto" }); return; }
   const b = e.target.closest("[data-dismiss]");
   if (b) { const i = notices.findIndex(n => n.id === b.dataset.dismiss); if (i >= 0) notices.splice(i, 1); renderNotices(); }
 });

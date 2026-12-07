@@ -68,7 +68,7 @@ test("daily tasks: missed days stay owed, oldest first; a second task today is a
   try {
     const I = app.internals, d = app.window.document;
     assert.deepEqual(plain(I.owedDays()), [d2, d1, t0]);
-    assert.match(d.querySelector(".tasksline").textContent, /3 tasks to do: .*Tap a ✕ day/);
+    assert.match(d.querySelector(".tasksline").textContent, /^2 missed days. Tap a ✕/, "CURRENT (Phase 4 changes)");
     assert.equal(d.querySelectorAll(".dstrip .d-missed").length, 2);
     d.querySelector("[data-task]").click(); await sleep(50);   // v6.16: with a missed day owed, Start is the catch-up button
     assert.equal(app.verbes.session.task, d2, "the first session is the oldest task");
@@ -76,7 +76,7 @@ test("daily tasks: missed days stay owed, oldest first; a second task today is a
     assert.deepEqual(plain(I.owedDays()), [d1, t0], "done, and the next one is owed");
     I.navigate("today");
     const btn = d.querySelector("[data-task]");
-    assert.ok(btn, "a catch-up button"); assert.match(btn.textContent, new RegExp(String(new Date(d1 + "T12:00").getDate())));
+    assert.ok(btn, "a catch-up button"); assert.match(btn.textContent, new RegExp(new Date(d1 + "T12:00").toLocaleDateString(undefined, { weekday: "long" })), "CURRENT (Phase 4 changes): names the day");
     btn.click(); await sleep(50);
     const s = app.verbes.session;
     assert.equal(s.task, d1);
