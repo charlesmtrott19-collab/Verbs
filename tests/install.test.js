@@ -16,7 +16,9 @@ test("the manifest makes a standalone app with a 192 and a 512 px icon (one mask
   }
   assert.ok(m.icons.some(i => i.purpose === "maskable" && i.sizes === "512x512"));
   assert.match(html, /<link rel="manifest" href="manifest\.webmanifest">/);
-  assert.match(html, /name="theme-color" content="#0e1119" media="\(prefers-color-scheme: dark\)"/);
+  // v6.20: always light, even when the phone is in dark mode.
+  assert.match(html, /<meta name="color-scheme" content="only light">/);
+  assert.doesNotMatch(html, /prefers-color-scheme/);
 });
 
 test("the service worker saves the app's own files, but not audio clips or other sites", () => {

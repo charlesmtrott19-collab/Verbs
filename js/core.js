@@ -4,7 +4,7 @@
 /* =========================================================================
    CONSTANTS AND SMALL HELPERS
    ========================================================================= */
-const APP_VERSION = "6.19";
+const APP_VERSION = "6.20";
 const SCHEMA = 1;
 // Storage keys. NEVER rename these: saved progress lives under them.
 const KEYS = { settings: "frverbs.settings", schedule: "frverbs.schedule", timing: "frverbs.timing", session: "frverbs.session", formsched: "frverbs.formsched", history: "frverbs.history", lastbackup: "frverbs.lastbackup", sync: "frverbs.sync", syncat: "frverbs.syncat", aibad: "frverbs.aibad", backup: "frverbs.backup.", days: "frverbs.days", studyat: "frverbs.studyat", studysnap: "frverbs.studysnap", logsync: "frverbs.logsync" };
