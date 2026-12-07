@@ -538,6 +538,8 @@ function init() {
   loadLog();
   aiDB.open().then(syncSettingsUI);
   loadManifest().then(syncSettingsUI);
+  // v6.19: offline opening for the home-screen app, on the live site only (localhost stays uncached for development).
+  if (location.protocol === "https:" && navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
   const raw = loadSessionRaw();
   if (raw) session = restoreSession(raw);
   if (synth) {
